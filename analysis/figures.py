@@ -165,7 +165,8 @@ def fig6_categories(days):
                 continue
             ax.barh(i, w, left=left, height=0.62, color=CAT_COLOR[cat], edgecolor="white", linewidth=1.5)
             if w >= 0.07:
-                ax.text(left + w / 2, i, f"{w * 100:.0f}%", ha="center", va="center", fontsize=6.5, color=INK)
+                ax.text(left + w / 2, i, f"{w * 100:.0f}%", ha="center", va="center", fontsize=6.5,
+                        color="white" if cat in ("utility", "other") else INK)
             left += w
         ax.text(1.01, i, f"{per_day.loc[dev].sum():.1f} h/day", va="center", fontsize=7, color=INK2)
     ax.set_yticks(range(len(devices)))

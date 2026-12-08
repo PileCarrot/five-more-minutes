@@ -47,13 +47,24 @@ def parse_segb(data: bytes) -> list[tuple[float, bool, str]]:
     return out
 
 
-def transitions_to_sessions(events: list[tuple[float, bool, str]], max_s: float = 4 * 3600):
-    """Pair start/end transitions per app. Unclosed or absurd sessions are dropped."""
+def transitions_to_sessions(events: list[tuple[float, bool, str]], max_s: float = 4 * 3600,
+                            single_foreground: bool = True):
+    """Pair start/end transitions per app. Unclosed or absurd sessions are dropped.
+
+    single_foreground: on a phone only one app is in front, so when any app
+    (including the lock screen) comes forward, every other open app ends there.
+    Without this, an app left open when the screen locks is counted for hours.
+    """
     events = sorted(set(events))
     open_at: dict[str, float] = {}
     sessions = []
     for t, started, bundle in events:
         if started:
+            if single_foreground:
+                for other in [b for b in open_at if b != bundle]:
+                    t0 = open_at.pop(other)
+                    if 0 < t - t0 <= max_s and other not in IGNORE:
+                        sessions.append((other, t0, t))
             open_at.setdefault(bundle, t)
         elif bundle in open_at:
             t0 = open_at.pop(bundle)

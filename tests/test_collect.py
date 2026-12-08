@@ -69,3 +69,12 @@ class SegbParser(unittest.TestCase):
         self.assertEqual(ev[0], (float(t), True, "com.openai.chat"))
         s = transitions_to_sessions(ev)
         self.assertEqual([(b, round(t1 - t0)) for b, t0, t1 in s], [("com.openai.chat", 60), ("com.tencent.xin", 140)])
+
+
+class SingleForeground(unittest.TestCase):
+    def test_lock_screen_ends_open_app(self):
+        from fmm.screentime_parse import transitions_to_sessions
+        ev = [(0.0, True, "com.netease.cloudmusic"), (60.0, True, "com.apple.SleepLockScreen"),
+              (7200.0, False, "com.netease.cloudmusic")]
+        s = transitions_to_sessions(ev)
+        self.assertEqual([(b, t1 - t0) for b, t0, t1 in s], [("com.netease.cloudmusic", 60.0)])

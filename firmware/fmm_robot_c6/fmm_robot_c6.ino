@@ -1,0 +1,294 @@
+// Five More Minutes - robot firmware v1 for DFRobot FireBeetle 2 ESP32-C6
+//
+// Tonight there are no motors: motion is simulated with timers, but the serial
+// protocol is the real one (docs/protocol.md). Later, replace motorsApply() and
+// simulateMotion() with DRV8833 + encoder code; the Mac side does not change.
+//
+// Arduino IDE settings:
+//   Board: "DFRobot FireBeetle 2 ESP32-C6" (or "ESP32C6 Dev Module")
+//   Tools > USB CDC On Boot: Enabled   (otherwise Serial does not reach USB)
+//
+// Phone detection tonight: press the BOOT button to toggle "phone on / off".
+// Real detection: lever microswitch between PIN_PHONE_SWITCH and GND.
+
+#include <Arduino.h>
+
+// ---------------- pins ----------------
+const int PIN_LED = 15;           // onboard LED (IO15 / D13)
+const int PIN_BOOT_BUTTON = 9;    // BOOT button, LOW when pressed
+const int PIN_PHONE_SWITCH = 7;   // microswitch to GND, INPUT_PULLUP; -1 = not fitted
+const int PIN_BUZZER = 14;        // buzzer signal; -1 = not fitted
+
+// ---------------- behaviour ----------------
+const bool BOOT_TOGGLES_PHONE = true;
+const uint32_t SIM_TRAVEL_MS = 3000;
+const uint32_t DEBOUNCE_MS = 30;
+const uint32_t HEARTBEAT_MS = 1000;
+const char *FW_NAME = "fmm_c6_v1";
+
+// ---------------- types (declared before any function) ----------------
+enum Motion { M_HOME, M_MOVING_AWAY, M_FAR, M_RETURNING, M_STOPPED };
+
+struct Debounced {
+  int pin;
+  bool stable;
+  bool lastRaw;
+  uint32_t lastChange;
+  void begin(int p) {
+    pin = p;
+    stable = false;
+    lastRaw = false;
+    lastChange = millis();
+    if (pin < 0) return;
+    pinMode(pin, INPUT_PULLUP);
+    lastRaw = stable = (digitalRead(pin) == LOW);
+  }
+  // true when the debounced state changed
+  bool update() {
+    if (pin < 0) return false;
+    bool raw = (digitalRead(pin) == LOW);
+    uint32_t now = millis();
+    if (raw != lastRaw) {
+      lastRaw = raw;
+      lastChange = now;
+    }
+    if (raw != stable && now - lastChange >= DEBOUNCE_MS) {
+      stable = raw;
+      return true;
+    }
+    return false;
+  }
+};
+
+// Beep patterns: pairs of {frequency Hz (0 = silence), duration ms}
+const uint16_t PAT_SHORT[][2] = { { 1000, 120 } };
+const uint16_t PAT_SAD[][2] = { { 880, 110 }, { 0, 40 }, { 622, 240 } };  // "whimper"
+const uint16_t PAT_HAPPY[][2] = { { 660, 90 }, { 0, 30 }, { 880, 90 }, { 0, 30 }, { 1175, 150 } };
+
+// ---------------- state ----------------
+Debounced phoneSwitch;
+Debounced bootButton;
+bool bootToggle = false;
+bool simPhone = false;
+bool phone = false;
+Motion motion = M_HOME;
+uint32_t motionSince = 0;
+String rxBuf;
+uint32_t lastHb = 0;
+uint32_t hbCount = 0;
+
+const uint16_t (*seq)[2] = nullptr;
+int seqLen = 0;
+int seqIdx = 0;
+uint32_t noteEnd = 0;
+
+// ---------------- prototypes ----------------
+const char *motionName(Motion m);
+void setMotion(Motion m, const char *reason);
+void emitMotion(const char *reason);
+void motorsApply();
+void updatePhone(const char *src);
+void startSeq(const uint16_t (*s)[2], int n);
+void updateSeq();
+void sendHello();
+void sendHeartbeat();
+void handleCommand(String line);
+String argValue(const String &args, const char *key);
+
+// ---------------- helpers ----------------
+unsigned long ms() {
+  return (unsigned long)millis();
+}
+
+const char *motionName(Motion m) {
+  switch (m) {
+    case M_HOME: return "home";
+    case M_MOVING_AWAY: return "moving_away";
+    case M_FAR: return "far";
+    case M_RETURNING: return "returning";
+    default: return "stopped";
+  }
+}
+
+void emitMotion(const char *reason) {
+  Serial.printf("motion,t=%lu,state=%s,reason=%s\n", ms(), motionName(motion), reason);
+}
+
+void motorsApply() {
+  // TODO(motors): drive DRV8833 according to `motion`. Tonight: nothing to drive.
+}
+
+void setMotion(Motion m, const char *reason) {
+  motion = m;
+  motionSince = millis();
+  motorsApply();
+  emitMotion(reason);
+}
+
+void simulateMotion() {
+  if (motion == M_MOVING_AWAY && millis() - motionSince >= SIM_TRAVEL_MS) {
+    setMotion(M_FAR, "arrived");
+  } else if (motion == M_RETURNING && millis() - motionSince >= SIM_TRAVEL_MS) {
+    setMotion(M_HOME, "arrived");
+  }
+}
+
+void updatePhone(const char *src) {
+  bool p = phoneSwitch.stable || bootToggle || simPhone;
+  if (p == phone) return;
+  phone = p;
+  Serial.printf("phone,t=%lu,v=%d,src=%s\n", ms(), phone ? 1 : 0, src);
+  // Safety is local: if the phone is lifted while driving, stop at once.
+  if (!phone && (motion == M_MOVING_AWAY || motion == M_RETURNING)) {
+    setMotion(M_STOPPED, "phone_removed");
+  }
+  if (!seq) digitalWrite(PIN_LED, phone ? HIGH : LOW);
+}
+
+void startSeq(const uint16_t (*s)[2], int n) {
+  seq = s;
+  seqLen = n;
+  seqIdx = -1;
+  noteEnd = 0;
+}
+
+void updateSeq() {
+  if (!seq) return;
+  uint32_t now = millis();
+  if (seqIdx >= 0 && now < noteEnd) return;
+  seqIdx++;
+  if (seqIdx >= seqLen) {
+    if (PIN_BUZZER >= 0) noTone(PIN_BUZZER);
+    seq = nullptr;
+    digitalWrite(PIN_LED, phone ? HIGH : LOW);
+    return;
+  }
+  uint16_t f = seq[seqIdx][0];
+  if (PIN_BUZZER >= 0) {
+    if (f) tone(PIN_BUZZER, f);
+    else noTone(PIN_BUZZER);
+  }
+  digitalWrite(PIN_LED, f ? HIGH : LOW);  // visible even without a buzzer
+  noteEnd = now + seq[seqIdx][1];
+}
+
+void sendHello() {
+  Serial.printf("hello,t=%lu,fw=%s,board=firebeetle2_c6,proto=1\n", ms(), FW_NAME);
+}
+
+void sendHeartbeat() {
+  Serial.printf("hb,t=%lu,n=%lu,motion=%s,phone=%d,sw=%d,btn=%d,sim=%d,heap=%lu\n",
+                ms(), (unsigned long)hbCount, motionName(motion), phone ? 1 : 0,
+                phoneSwitch.stable ? 1 : 0, bootToggle ? 1 : 0, simPhone ? 1 : 0,
+                (unsigned long)ESP.getFreeHeap());
+  hbCount++;
+}
+
+String argValue(const String &args, const char *key) {
+  String k = String(key) + "=";
+  int i = 0;
+  while (i <= (int)args.length()) {
+    int j = args.indexOf(',', i);
+    if (j < 0) j = args.length();
+    String part = args.substring(i, j);
+    if (part.startsWith(k)) return part.substring(k.length());
+    i = j + 1;
+  }
+  return "";
+}
+
+void ack(const String &cmd) {
+  Serial.printf("ack,t=%lu,cmd=%s\n", ms(), cmd.c_str());
+}
+
+void nack(const String &cmd, const char *reason) {
+  Serial.printf("nack,t=%lu,cmd=%s,reason=%s\n", ms(), cmd.c_str(), reason);
+}
+
+void handleCommand(String line) {
+  line.trim();
+  if (line.length() == 0) return;
+  int c = line.indexOf(',');
+  String cmd = c < 0 ? line : line.substring(0, c);
+  String args = c < 0 ? "" : line.substring(c + 1);
+
+  if (cmd == "ping") {
+    Serial.printf("pong,t=%lu\n", ms());
+  } else if (cmd == "status") {
+    sendHello();
+    sendHeartbeat();
+  } else if (cmd == "go_away") {
+    if (!phone) {
+      nack(cmd, "no_phone");
+    } else if (motion == M_FAR) {
+      ack(cmd);
+      emitMotion("already_far");
+    } else if (motion == M_MOVING_AWAY) {
+      ack(cmd);
+    } else {
+      ack(cmd);
+      setMotion(M_MOVING_AWAY, "cmd");
+    }
+  } else if (cmd == "return") {
+    if (motion == M_HOME) {
+      ack(cmd);
+      emitMotion("already_home");
+    } else if (motion == M_RETURNING) {
+      ack(cmd);
+    } else {
+      ack(cmd);
+      setMotion(M_RETURNING, "cmd");
+    }
+  } else if (cmd == "stop") {
+    ack(cmd);
+    if (motion == M_MOVING_AWAY || motion == M_RETURNING) setMotion(M_STOPPED, "cmd");
+  } else if (cmd == "beep") {
+    String p = argValue(args, "pattern");
+    if (p == "sad") startSeq(PAT_SAD, 3);
+    else if (p == "happy") startSeq(PAT_HAPPY, 5);
+    else startSeq(PAT_SHORT, 1);
+    ack(cmd);
+  } else if (cmd == "sim_phone") {
+    simPhone = (argValue(args, "v") == "1");
+    ack(cmd);
+    updatePhone("sim");
+  } else {
+    nack(cmd, "unknown");
+  }
+}
+
+// ---------------- main ----------------
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_LED, OUTPUT);
+  digitalWrite(PIN_LED, LOW);
+  phoneSwitch.begin(PIN_PHONE_SWITCH);
+  bootButton.begin(PIN_BOOT_BUTTON);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 2000) delay(10);
+  phone = phoneSwitch.stable || bootToggle || simPhone;
+  sendHello();
+}
+
+void loop() {
+  while (Serial.available()) {
+    char ch = (char)Serial.read();
+    if (ch == '\n') {
+      handleCommand(rxBuf);
+      rxBuf = "";
+    } else if (ch != '\r' && rxBuf.length() < 200) {
+      rxBuf += ch;
+    }
+  }
+  if (phoneSwitch.update()) updatePhone("switch");
+  if (BOOT_TOGGLES_PHONE && bootButton.update() && bootButton.stable) {
+    bootToggle = !bootToggle;
+    updatePhone("button");
+  }
+  simulateMotion();
+  updateSeq();
+  if (millis() - lastHb >= HEARTBEAT_MS) {
+    lastHb = millis();
+    sendHeartbeat();
+  }
+}

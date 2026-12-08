@@ -1,0 +1,40 @@
+# Serial protocol v1
+
+USB serial, 115200 baud (ignored by the ESP32-C6's native USB), ASCII, one message per line ending in `\n`.
+
+```
+type[,key=value]*
+```
+
+Values never contain commas or newlines. `t` is the board's `millis()` when the line was sent. Lines that don't match (ESP32 boot messages, debug prints) are logged as `text` and otherwise ignored.
+
+## Board → Mac
+
+| type | fields | meaning |
+|---|---|---|
+| `hello` | `t, fw, board, proto` | sent at boot and in reply to `status` |
+| `hb` | `t, n, motion, phone, sw, btn, sim, heap` | heartbeat every 1 s; Mac resyncs phone state from it |
+| `phone` | `t, v` (0/1), `src` (switch/button/sim) | debounced change of "phone on the dock" |
+| `motion` | `t, state, reason` | robot position changed. state: `home`, `moving_away`, `far`, `returning`, `stopped`. reason: `cmd`, `arrived`, `phone_removed`, `already_far`, `already_home` |
+| `ack` | `t, cmd` | command accepted |
+| `nack` | `t, cmd, reason` | command refused (`no_phone`, `unknown`) |
+| `pong` | `t` | reply to `ping` |
+
+Reserved for sensor data (logged to `sensors_*.csv`): `imu`, `tof`, `ir`, `enc`, `raw`.
+Suggested shapes: `imu,t=..,ax=..,ay=..,az=..` · `tof,t=..,mm=..` · `ir,t=..,a=..,b=..,c=..,d=..` · `enc,t=..,l=..,r=..`.
+
+## Mac → Board
+
+| command | fields | effect |
+|---|---|---|
+| `go_away` | – | drive to the far end (refused with `no_phone` if no phone) |
+| `return` | – | drive back home |
+| `stop` | – | stop now |
+| `beep` | `pattern` = `short` / `sad` / `happy` | buzzer + LED pattern |
+| `sim_phone` | `v` = 0/1 | pretend the phone is placed/taken (web page buttons) |
+| `status` | – | board replies `hello` + `hb` |
+| `ping` | – | board replies `pong` |
+
+## Safety rule
+
+The board stops by itself when the phone is lifted while `moving_away` or `returning`; it does not wait for the Mac. The Mac's `stop` is only a backup.

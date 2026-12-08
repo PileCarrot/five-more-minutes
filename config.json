@@ -1,0 +1,10 @@
+{
+  "timing": { "grace_s": 300, "focus_s": 1500, "move_timeout_s": 20 },
+  "fast_timing": { "grace_s": 5, "focus_s": 10, "move_timeout_s": 20 },
+  "early_removal": { "beep": "sad", "beep_in_grace": true, "after": "stay", "return_delay_s": 3 },
+  "sounds": { "grace_end": "short", "done": "happy", "mac_sound": true },
+  "sim": { "travel_s": 3.0 },
+  "serial": { "port": "", "baud": 115200 },
+  "web": { "host": "127.0.0.1", "port": 8765 },
+  "data_dir": "data"
+}

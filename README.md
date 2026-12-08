@@ -1,0 +1,92 @@
+# Five More Minutes
+
+Imperial · Sensing and the Internet of Things. A desk robot / phone dock: put your phone on it, get five more minutes, then it carries the phone to the far end of the desk for a focus session and brings it back when time is up. Taking the phone early makes the robot stop and whimper.
+
+## Layout
+
+```
+fmm/                       Mac side (Python 3.10, stdlib + pyserial)
+  controller.py            session state machine
+  sim_robot.py             Python copy of the firmware, for --sim and tests
+  transports.py            SimTransport / SerialTransport, same interface
+  protocol.py              line protocol parser/formatter
+  datalog.py               CSV logs
+  web.py, page.html        local web page
+firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino)
+docs/protocol.md           serial message format
+tests/test_flow.py         end-to-end tests with a fake clock
+config.json                all timings and undecided rules
+data/real/, data/sim/      logs (git-ignored)
+```
+
+## Run
+
+From this folder in Terminal:
+
+```bash
+cd ~/Documents/ChatGPT/"DE IoT"
+
+# simulator, short timers (5 s grace, 10 s focus, 3 s travel)
+.venv/bin/python -m fmm --sim --fast
+
+# real board
+.venv/bin/python -m fmm --list-ports
+.venv/bin/python -m fmm --port /dev/cu.usbmodem1101 --fast
+```
+
+Open http://127.0.0.1:8765. Ctrl+C to quit.
+
+Close Arduino IDE's Serial Monitor first: a port can only be opened by one program.
+
+## Boards (as of 2026-12-08)
+
+| board | port seen | role |
+|---|---|---|
+| FireBeetle 2 ESP32-C6 | `/dev/cu.usbmodem1101` | robot controller (19 GPIO, Li-ion charger) |
+| XIAO ESP32-S3 Sense | `/dev/cu.usbmodem101` | spare / later camera work |
+
+Port names can change when boards are re-plugged; check with `--list-ports`.
+
+### FireBeetle pins used
+
+| GPIO | use |
+|---|---|
+| 15 | onboard LED (phone present; flashes beep patterns) |
+| 9 | BOOT button: toggles "phone on/off" until the microswitch is fitted |
+| 7 (D1) | phone microswitch to GND (INPUT_PULLUP) |
+| 14 (D3) | buzzer (not bought yet; LED shows the pattern meanwhile) |
+| 19 / 20 | I2C SDA / SCL, reserved for the VL53L3CX ToF |
+
+Arduino IDE: board DFRobot FireBeetle 2 ESP32-C6 (or ESP32C6 Dev Module), **USB CDC On Boot: Enabled**.
+
+## Defaults for undecided rules (config.json)
+
+| setting | tonight's default | meaning |
+|---|---|---|
+| `timing.grace_s` | 300 | five more minutes after the phone is placed |
+| `timing.focus_s` | 1500 | 25-minute focus period |
+| `early_removal.beep` | `sad` | whimper when the phone is taken before focus ends |
+| `early_removal.beep_in_grace` | `true` | also whimper if taken during the five minutes |
+| `early_removal.after` | `stay` | robot stays where it stopped; `return_home` sends it back after `return_delay_s` |
+| placing the phone again | new session | partial focus is recorded, not resumed |
+| `sounds.mac_sound` | `true` | Mac plays a system sound for each beep (no buzzer yet) |
+
+Stop button: robot stops, session is recorded as `stopped`, nothing moves until **Reset**. **Recall** sends the robot home.
+
+## Data
+
+- `data/real/<date>/events_<time>.csv` and `sensors_<time>.csv`: one pair per run with the real board. Every row has the Mac's ISO timestamp, Unix time and the board's `t` (ms).
+- `data/sim/...`: same layout for simulator runs, kept separate.
+- `data/<mode>/sessions.csv`: one row per session: outcome (`completed`, `interrupted`, `cancelled_in_grace`, `stopped`, `failed`, `reset`), grace used, focus target vs actual.
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Covers: full session, early removal in grace / while driving / during focus, stop button, `return_home` policy, log separation and timestamps.
+
+## Not done yet
+
+Motors (DRV8833 + encoders), ToF and IR edge sensors, buzzer, battery. Wireless, auto-charging, vision and an iPhone app are later.

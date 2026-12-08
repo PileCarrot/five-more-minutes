@@ -1,0 +1,139 @@
+"""Wires transport, controller, log and web server together.
+
+One main-loop thread owns the controller. Serial reader and web handlers only
+put items on a queue, so no locking is needed inside the controller.
+"""
+from __future__ import annotations
+
+import queue
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from .controller import Controller
+from .datalog import DataLog
+from .protocol import SENSOR_TYPES, format_msg, parse_line
+from .transports import SerialTransport, SimTransport
+
+MAC_SOUNDS = {
+    "sad": "/System/Library/Sounds/Funk.aiff",
+    "happy": "/System/Library/Sounds/Glass.aiff",
+    "short": "/System/Library/Sounds/Tink.aiff",
+}
+
+
+class App:
+    def __init__(self, cfg: dict, mode: str, port: str = "", fast: bool = False,
+                 root: Path | None = None, clock=time.monotonic):
+        self.cfg = cfg
+        self.mode = mode
+        self.clock = clock
+        self.timing = dict(cfg["fast_timing"] if fast else cfg["timing"])
+        self.fast = fast
+        root = Path(root or ".")
+        self.log = DataLog(root / cfg["data_dir"], "sim" if mode == "sim" else "real")
+        if mode == "sim":
+            self.transport = SimTransport(clock, cfg["sim"]["travel_s"])
+        else:
+            self.transport = SerialTransport(port, cfg["serial"]["baud"])
+        self.q: queue.Queue = queue.Queue()
+        self.ctrl = Controller(cfg, self.timing, self.transport.send, self.log, clock,
+                               on_beep=self._mac_sound)
+        self._snap_lock = threading.Lock()
+        self._snap: dict = {}
+        self._stop = threading.Event()
+        self.last_hb: dict = {}
+
+    # ---- inputs from other threads ----
+    def on_line(self, line: str) -> None:
+        self.q.put(("line", line))
+
+    def enqueue_action(self, name: str) -> None:
+        self.q.put(("action", name))
+
+    # ---- main loop ----
+    def start(self) -> None:
+        self.log.event("sys", "start", f"mode={self.mode} fast={self.fast} timing={self.timing}",
+                       self.ctrl.state)
+        self.transport.start(self.on_line)
+
+    def step(self) -> None:
+        """Process everything queued, then advance time. Safe to call in tests."""
+        self.transport.poll()
+        while True:
+            try:
+                kind, item = self.q.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "line":
+                self._handle_line(item)
+            else:
+                self._handle_action(item)
+        self.ctrl.tick()
+        self._publish()
+
+    def run_forever(self) -> None:
+        self.start()
+        while not self._stop.is_set():
+            self.step()
+            time.sleep(0.05)
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        self.transport.close()
+        self.log.close()
+
+    def _handle_line(self, line: str) -> None:
+        msg = parse_line(line)
+        if msg is None:
+            return
+        if msg.type in SENSOR_TYPES:
+            self.log.sensor(msg)
+            if msg.type == "hb":
+                self.last_hb = dict(msg.fields)
+        elif msg.type == "_link":
+            self.log.event("sys", "link", line, self.ctrl.state)
+        else:
+            self.log.event("rx", msg.type, line, self.ctrl.state, msg.get_int("t"))
+        self.ctrl.handle_msg(msg)
+
+    def _handle_action(self, name: str) -> None:
+        if name in ("phone_on", "phone_off"):
+            # Simulated phone goes through the robot, exactly like a real switch.
+            line = format_msg("sim_phone", v=1 if name == "phone_on" else 0)
+            self.log.event("ui", "action", name, self.ctrl.state)
+            try:
+                self.transport.send(line)
+                self.log.event("tx", "sim_phone", line, self.ctrl.state)
+            except Exception as e:
+                self.log.event("sys", "error", f"send failed: {e}", self.ctrl.state)
+        elif name in ("stop", "reset", "recall"):
+            self.ctrl.action(name)
+
+    def _mac_sound(self, pattern: str) -> None:
+        if not self.cfg["sounds"].get("mac_sound") or sys.platform != "darwin":
+            return
+        path = MAC_SOUNDS.get(pattern)
+        if path:
+            try:
+                subprocess.Popen(["afplay", path])
+            except Exception:
+                pass
+
+    # ---- state for the web page ----
+    def _publish(self) -> None:
+        s = self.ctrl.snapshot()
+        s["mode"] = self.mode
+        s["fast"] = self.fast
+        s["link"] = self.transport.info()
+        s["last_hb"] = self.last_hb
+        s["paths"] = self.log.paths()
+        s["events"] = list(self.log.recent)[-60:]
+        with self._snap_lock:
+            self._snap = s
+
+    def snapshot(self) -> dict:
+        with self._snap_lock:
+            return dict(self._snap)

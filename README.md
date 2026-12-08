@@ -12,10 +12,12 @@ fmm/                       Mac side (Python 3.10, stdlib + pyserial)
   protocol.py              line protocol parser/formatter
   datalog.py               CSV logs
   web.py, page.html        local web page
+  collect.py               Mac activity + camera presence logger
+  pmset_history.py         export past sleep/wake/display events
 firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino)
 docs/protocol.md           serial message format
 docs/coursework.md         coursework brief, deadline, report plan, checklist
-tests/test_flow.py         end-to-end tests with a fake clock
+tests/                     end-to-end tests with a fake clock, collector parsers
 config.json                all timings and undecided rules
 data/real/, data/sim/      logs (git-ignored)
 ```
@@ -38,6 +40,29 @@ cd ~/Documents/ChatGPT/"DE IoT"
 Open http://127.0.0.1:8765. Ctrl+C to quit.
 
 Close Arduino IDE's Serial Monitor first: a port can only be opened by one program.
+
+## Data collection (runs alongside the controller)
+
+```bash
+# once: camera support (the controller itself only needs pyserial)
+.venv/bin/pip install opencv-python
+
+# terminal 1 - robot + dock events
+.venv/bin/python -m fmm --port /dev/cu.usbmodem1101
+# terminal 2 - Mac activity every 10 s + camera presence every 5 s
+.venv/bin/python -m fmm.collect
+# once - export past sleep/wake/display events already stored by macOS
+.venv/bin/python -m fmm.pmset_history
+```
+
+| file | rate | fields |
+|---|---|---|
+| `data/real/collect/mac_activity_<date>.csv` | 10 s | idle seconds, frontmost app, AC/battery |
+| `data/real/collect/camera_<date>.csv` | 5 s | faces detected, largest face width (distance proxy), mean brightness (ambient light) |
+| `data/real/history/pmset_events_<date>.csv` | events | past sleep / wake / display on / off |
+| `data/real/<date>/events_*.csv`, `sensors_*.csv` | events + 1 Hz | phone dock, robot motion, heartbeat |
+
+The camera collector analyses each frame in memory and keeps only the numbers above; no image is saved. macOS asks once for camera permission for Terminal.
 
 ## Boards (as of 2026-12-08)
 

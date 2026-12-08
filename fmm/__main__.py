@@ -19,6 +19,18 @@ from .web import serve_in_background
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def lan_token() -> str:
+    """Stable access token for the LAN page and iPhone Shortcuts, kept out of git."""
+    import secrets
+    path = ROOT / "data" / "private" / "lan_token.txt"
+    if path.exists() and path.read_text().strip():
+        return path.read_text().strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(6)
+    path.write_text(token)
+    return token
+
+
 def lan_ip() -> str:
     import socket
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -60,8 +72,7 @@ def main(argv=None) -> int:
     http_port = args.http_port or cfg["web"]["port"]
     token = ""
     if args.lan:
-        import secrets
-        token = secrets.token_urlsafe(6)
+        token = lan_token()
         host = "0.0.0.0"
     else:
         host = cfg["web"]["host"]

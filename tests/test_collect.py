@@ -50,3 +50,22 @@ class PmsetParser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SegbParser(unittest.TestCase):
+    def test_records_and_sessions(self):
+        import struct
+        from fmm.screentime_parse import COCOA, parse_segb, transitions_to_sessions
+
+        def rec(started, unix, bundle):
+            b = bundle.encode()
+            return (b"\x7a\xd1\x03\x75\x0a\x00\x00\x00\x10\x01\x18" + bytes([started]) + b"\x21"
+                    + struct.pack("<d", unix - COCOA) + b"\x32" + bytes([len(b)]) + b + b"\x4a\x021.\x00\x00")
+        t = 1796700000
+        data = b"SEGB" + b"\x00" * 28 + rec(1, t, "com.openai.chat") + rec(0, t + 60, "com.openai.chat") \
+            + rec(1, t + 60, "com.tencent.xin") + rec(0, t + 200, "com.tencent.xin")
+        ev = parse_segb(data)
+        self.assertEqual(len(ev), 4)
+        self.assertEqual(ev[0], (float(t), True, "com.openai.chat"))
+        s = transitions_to_sessions(ev)
+        self.assertEqual([(b, round(t1 - t0)) for b, t0, t1 in s], [("com.openai.chat", 60), ("com.tencent.xin", 140)])

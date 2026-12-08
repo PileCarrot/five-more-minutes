@@ -15,7 +15,7 @@ from pathlib import Path
 from .controller import Controller
 from .datalog import DataLog
 from .protocol import SENSOR_TYPES, format_msg, parse_line
-from .transports import SerialTransport, SimTransport
+from .transports import SerialTransport, SimTransport, TcpTransport
 
 MAC_SOUNDS = {
     "sad": "/System/Library/Sounds/Funk.aiff",
@@ -36,6 +36,9 @@ class App:
         self.log = DataLog(root / cfg["data_dir"], "sim" if mode == "sim" else "real")
         if mode == "sim":
             self.transport = SimTransport(clock, cfg["sim"]["travel_s"])
+        elif mode == "wifi":
+            host, _, tport = port.partition(":")
+            self.transport = TcpTransport(host, int(tport or 3333))
         else:
             self.transport = SerialTransport(port, cfg["serial"]["baud"])
         self.q: queue.Queue = queue.Queue()
@@ -53,6 +56,10 @@ class App:
     def enqueue_action(self, name: str) -> None:
         self.q.put(("action", name))
 
+    def enqueue_phone_event(self, fields: dict) -> None:
+        """From the iPhone (Shortcuts automation or the phone web page)."""
+        self.q.put(("phone_event", fields))
+
     # ---- main loop ----
     def start(self) -> None:
         self.log.event("sys", "start", f"mode={self.mode} fast={self.fast} timing={self.timing}",
@@ -69,6 +76,8 @@ class App:
                 break
             if kind == "line":
                 self._handle_line(item)
+            elif kind == "phone_event":
+                self._handle_phone_event(item)
             else:
                 self._handle_action(item)
         self.ctrl.tick()
@@ -111,6 +120,12 @@ class App:
                 self.log.event("sys", "error", f"send failed: {e}", self.ctrl.state)
         elif name in ("stop", "reset", "recall"):
             self.ctrl.action(name)
+
+    def _handle_phone_event(self, fields: dict) -> None:
+        """e.g. {"type": "app_open", "app": "bilibili"} sent by an iPhone Shortcut."""
+        line = format_msg("iphone", **{k: v for k, v in fields.items() if k.isidentifier()})
+        self.log.event("rx", "iphone", line, self.ctrl.state)
+        self.ctrl.on_phone_event(fields)
 
     def _mac_sound(self, pattern: str) -> None:
         if not self.cfg["sounds"].get("mac_sound") or sys.platform != "darwin":

@@ -10,7 +10,8 @@ PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 ACTIONS = {"phone_on", "phone_off", "stop", "reset", "recall"}
 
 
-def make_server(app, host: str, port: int) -> ThreadingHTTPServer:
+def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServer:
+    """token: when serving on the LAN, every request needs ?k=<token> (or X-Token)."""
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str) -> None:
             self.send_response(code)
@@ -20,7 +21,18 @@ def make_server(app, host: str, port: int) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorised(self) -> bool:
+            if not token:
+                return True
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            return q.get("k", [""])[0] == token or self.headers.get("X-Token", "") == token
+
         def do_GET(self):
+            if not self._authorised():
+                self._send(403, b"forbidden", "text/plain")
+                return
+            self.path = self.path.split("?", 1)[0]
             if self.path in ("/", "/index.html"):
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
             elif self.path == "/api/state":
@@ -30,6 +42,22 @@ def make_server(app, host: str, port: int) -> ThreadingHTTPServer:
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if not self._authorised():
+                self._send(403, b"forbidden", "text/plain")
+                return
+            self.path = self.path.split("?", 1)[0]
+            if self.path == "/api/event":
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                    data = json.loads(self.rfile.read(n) or b"{}")
+                except Exception:
+                    data = None
+                if not isinstance(data, dict) or "type" not in data:
+                    self._send(400, b'{"ok":false}', "application/json")
+                    return
+                app.enqueue_phone_event({str(k)[:20]: str(v)[:40] for k, v in data.items()})
+                self._send(200, b'{"ok":true}', "application/json")
+                return
             if self.path != "/api/action":
                 self._send(404, b"not found", "text/plain")
                 return
@@ -51,7 +79,7 @@ def make_server(app, host: str, port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def serve_in_background(app, host: str, port: int) -> ThreadingHTTPServer:
-    srv = make_server(app, host, port)
+def serve_in_background(app, host: str, port: int, token: str = "") -> ThreadingHTTPServer:
+    srv = make_server(app, host, port, token)
     threading.Thread(target=srv.serve_forever, name="web", daemon=True).start()
     return srv

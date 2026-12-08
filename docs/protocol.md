@@ -1,6 +1,10 @@
 # Serial protocol v1
 
-USB serial, 115200 baud (ignored by the ESP32-C6's native USB), ASCII, one message per line ending in `\n`.
+Two links carry the same protocol at the same time:
+- USB serial, 115200 baud (ignored by the ESP32-C6's native USB)
+- Wi-Fi TCP: the robot joins a network from `secrets.h`, is reachable as `fmm-robot.local`, listens on port 3333 (one controller; the newest connection wins)
+
+ASCII, one message per line ending in `\n`.
 
 ```
 type[,key=value]*
@@ -13,7 +17,8 @@ Values never contain commas or newlines. `t` is the board's `millis()` when the 
 | type | fields | meaning |
 |---|---|---|
 | `hello` | `t, fw, board, proto` | sent at boot and in reply to `status` |
-| `hb` | `t, n, motion, phone, sw, btn, sim, heap` | heartbeat every 1 s; Mac resyncs phone state from it |
+| `hb` | `t, n, motion, phone, sw, btn, sim, heap, wifi, rssi, link` | heartbeat every 1 s; Mac resyncs phone state from it; `link` = tcp or usb |
+| `wifi` | `t, state, ssid, ip, rssi` | joined a Wi-Fi network |
 | `phone` | `t, v` (0/1), `src` (switch/button/sim) | debounced change of "phone on the dock" |
 | `motion` | `t, state, reason` | robot position changed. state: `home`, `moving_away`, `far`, `returning`, `stopped`. reason: `cmd`, `arrived`, `phone_removed`, `already_far`, `already_home` |
 | `ack` | `t, cmd` | command accepted |
@@ -38,3 +43,10 @@ Suggested shapes: `imu,t=..,ax=..,ay=..,az=..` · `tof,t=..,mm=..` · `ir,t=..,a
 ## Safety rule
 
 The board stops by itself when the phone is lifted while `moving_away` or `returning`; it does not wait for the Mac. The Mac's `stop` is only a backup.
+
+## iPhone → Mac (HTTP, LAN mode)
+
+`python -m fmm --tcp fmm-robot.local --lan` prints a URL with a random token `k`.
+
+- `GET /?k=…` — the dashboard on the phone (Safari → Share → Add to Home Screen)
+- `POST /api/event?k=…` with JSON `{"type": "app_open", "app": "bilibili"}` — sent by an iPhone Shortcuts automation ("When <app> is opened → Get contents of URL"). Idle: short beep + "five more minutes?" prompt. During focus: sad beep. Logged as `iphone` events.

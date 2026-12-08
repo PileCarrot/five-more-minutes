@@ -55,6 +55,7 @@ class Controller:
         self._ids = itertools.count(1)
         self._return_sent = False
         self.completed = 0
+        self.nudges = 0
 
     # ---------------- helpers ----------------
     def send(self, mtype: str, **fields) -> None:
@@ -179,6 +180,23 @@ class Controller:
             self.beep(self.cfg["sounds"]["done"])
             self._set("done", "robot back home")
 
+    def on_phone_event(self, fields: dict) -> None:
+        """iPhone reported something (Shortcuts automation). Opening a distracting app
+        while idle -> the robot gives a short prompt: "five more minutes, then start?"
+        During focus -> sad beep (the phone was taken off the dock elsewhere)."""
+        if fields.get("type") != "app_open":
+            return
+        app = str(fields.get("app", "?"))
+        if self.state in ("idle", "interrupted", "done"):
+            self.beep(self.cfg["sounds"]["grace_end"])
+            self.note = f"刚打开了 {app}：要不要放下手机，再五分钟就开始？"
+            self.nudges += 1
+            self.log.event("sys", "nudge", f"app_open {app} while {self.state}", self.state)
+        elif self.state in ("focus", "departing"):
+            self.beep(self.cfg["early_removal"]["beep"])
+            self.note = f"专注中打开了 {app}"
+            self.log.event("sys", "nudge", f"app_open {app} during {self.state}", self.state)
+
     def action(self, name: str) -> None:
         """Buttons on the web page (phone buttons are handled by the app)."""
         self.log.event("ui", "action", name, self.state)
@@ -251,5 +269,6 @@ class Controller:
             "note": self.note,
             "session_id": self.session["session_id"] if self.session else None,
             "completed_sessions": self.completed,
+            "nudges": self.nudges,
             "timing": self.timing,
         }

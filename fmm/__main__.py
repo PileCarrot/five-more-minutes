@@ -2,6 +2,8 @@
 
     python -m fmm --sim --fast              simulator, short timers
     python -m fmm --port /dev/cu.usbmodem1101
+    python -m fmm --tcp fmm-robot.local       robot over Wi-Fi
+    python -m fmm --tcp fmm-robot.local --lan phone can open the page (token in URL)
     python -m fmm --list-ports
 """
 from __future__ import annotations
@@ -17,10 +19,24 @@ from .web import serve_in_background
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def lan_ip() -> str:
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # no packet is sent; picks the LAN interface
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fmm", description="Five More Minutes - Mac side")
     ap.add_argument("--sim", action="store_true", help="use the simulated robot")
     ap.add_argument("--port", default="", help="serial port, e.g. /dev/cu.usbmodem1101")
+    ap.add_argument("--tcp", default="", help="robot over Wi-Fi, e.g. fmm-robot.local or 192.168.1.23[:3333]")
+    ap.add_argument("--lan", action="store_true", help="serve the page on the local network (for the iPhone)")
     ap.add_argument("--fast", action="store_true", help="short timers from fast_timing")
     ap.add_argument("--config", default=str(ROOT / "config.json"))
     ap.add_argument("--http-port", type=int, default=None)
@@ -35,17 +51,28 @@ def main(argv=None) -> int:
 
     cfg = config.load(Path(args.config))
     port = args.port or cfg["serial"]["port"]
-    if not args.sim and not port:
-        print("需要 --sim 或 --port /dev/cu.usbmodemXXXX（可用 --list-ports 查看）", file=sys.stderr)
+    if not args.sim and not port and not args.tcp:
+        print("需要 --sim、--port /dev/cu.usbmodemXXXX 或 --tcp fmm-robot.local", file=sys.stderr)
         return 2
 
-    app = App(cfg, "sim" if args.sim else "serial", port=port, fast=args.fast, root=ROOT)
-    host = cfg["web"]["host"]
+    mode = "sim" if args.sim else ("wifi" if args.tcp else "serial")
+    app = App(cfg, mode, port=args.tcp or port, fast=args.fast, root=ROOT)
     http_port = args.http_port or cfg["web"]["port"]
-    serve_in_background(app, host, http_port)
-    print(f"Five More Minutes · {'模拟' if args.sim else '串口 ' + port}"
-          f"{' · 快速计时' if args.fast else ''}")
-    print(f"网页: http://{host}:{http_port}")
+    token = ""
+    if args.lan:
+        import secrets
+        token = secrets.token_urlsafe(6)
+        host = "0.0.0.0"
+    else:
+        host = cfg["web"]["host"]
+    serve_in_background(app, host, http_port, token)
+    where = {"sim": "模拟", "serial": "USB 串口 " + port, "wifi": "Wi-Fi " + args.tcp}[mode]
+    print(f"Five More Minutes · {where}{' · 快速计时' if args.fast else ''}")
+    print(f"网页: http://127.0.0.1:{http_port}" + (f"/?k={token}" if token else ""))
+    if args.lan:
+        ip = lan_ip()
+        print(f"手机（同一个 Wi-Fi）: http://{ip}:{http_port}/?k={token}")
+        print(f"快捷指令发送到: http://{ip}:{http_port}/api/event?k={token}")
     print(f"数据: {app.log.run_dir}")
     print("Ctrl+C 退出")
     try:

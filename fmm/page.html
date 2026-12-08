@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Five More Minutes</title>
 <style>
   :root {
@@ -64,6 +65,7 @@
       <dt>机器人</dt><dd id="motion">-</dd>
       <dt>本次会话</dt><dd id="session">-</dd>
       <dt>已完成</dt><dd id="done">0</dd>
+      <dt>手机提醒</dt><dd id="nudges">0</dd>
       <dt>计时设置</dt><dd id="timing">-</dd>
       <dt>板子心跳</dt><dd id="hb">-</dd>
     </dl>
@@ -82,13 +84,15 @@
   </section>
 </main>
 <script>
+const K = new URLSearchParams(location.search).get("k");
+const Q = K ? `?k=${encodeURIComponent(K)}` : "";
 const MOTION = { home: "在原位", moving_away: "正在离开", far: "在远端", returning: "正在返回",
                  stopped: "已停下", unknown: "未知" };
 const fmt = s => { s = Math.ceil(s); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
 async function act(a) {
-  await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json" },
+  await fetch("/api/action" + Q, { method: "POST", headers: { "Content-Type": "application/json" },
                                body: JSON.stringify({ action: a }) });
   refresh();
 }
@@ -109,13 +113,14 @@ function render(s) {
   document.getElementById("motion").textContent = MOTION[s.motion] || s.motion;
   document.getElementById("session").textContent = s.session_id || "-";
   document.getElementById("done").textContent = s.completed_sessions;
+  document.getElementById("nudges").textContent = s.nudges;
   document.getElementById("timing").textContent =
     `过渡 ${s.timing.grace_s}s · 专注 ${s.timing.focus_s}s`;
   const hb = s.last_hb || {};
   document.getElementById("hb").textContent = hb.n !== undefined
     ? `#${hb.n} · motion=${hb.motion} · phone=${hb.phone}` : "-";
   const m = document.getElementById("mode");
-  m.textContent = s.mode === "sim" ? "模拟模式" : "串口模式";
+  m.textContent = { sim: "模拟模式", serial: "USB 串口", wifi: "Wi-Fi" }[s.mode] || s.mode;
   const l = document.getElementById("link");
   l.textContent = s.link.connected ? `已连接 ${s.link.port}` : `未连接 ${s.link.port}`;
   l.className = "badge " + (s.link.connected ? "live" : "down");
@@ -127,7 +132,7 @@ function render(s) {
 }
 
 async function refresh() {
-  try { const r = await fetch("/api/state"); render(await r.json()); }
+  try { const r = await fetch("/api/state" + Q); render(await r.json()); }
   catch (e) { document.getElementById("label").textContent = "和 Mac 端程序断开了"; }
 }
 setInterval(refresh, 400); refresh();

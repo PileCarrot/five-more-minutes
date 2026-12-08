@@ -10,8 +10,24 @@
 //
 // Phone detection tonight: press the BOOT button to toggle "phone on / off".
 // Real detection: lever microswitch between PIN_PHONE_SWITCH and GND.
+//
+// Links: USB serial and Wi-Fi TCP carry the same line protocol at the same
+// time. Wi-Fi joins whichever network in secrets.h is in range (dorm Wi-Fi,
+// phone hotspot), announces itself as fmm-robot.local and listens on TCP 3333.
+// Copy secrets.example.h to secrets.h and fill it in; secrets.h is git-ignored.
+// Without secrets.h the firmware still builds and runs on USB only.
 
 #include <Arduino.h>
+#include <stdarg.h>
+#include <WiFi.h>
+#include <WiFiMulti.h>
+#include <ESPmDNS.h>
+#if __has_include("secrets.h")
+#include "secrets.h"
+#define HAVE_WIFI 1
+#else
+#define HAVE_WIFI 0
+#endif
 
 // ---------------- pins ----------------
 const int PIN_LED = 15;           // onboard LED (IO15 / D13)
@@ -24,7 +40,9 @@ const bool BOOT_TOGGLES_PHONE = true;
 const uint32_t SIM_TRAVEL_MS = 3000;
 const uint32_t DEBOUNCE_MS = 30;
 const uint32_t HEARTBEAT_MS = 1000;
-const char *FW_NAME = "fmm_c6_v1";
+const char *FW_NAME = "fmm_c6_v2";
+const uint16_t TCP_PORT = 3333;
+const char *MDNS_NAME = "fmm-robot";
 
 // ---------------- types (declared before any function) ----------------
 enum Motion { M_HOME, M_MOVING_AWAY, M_FAR, M_RETURNING, M_STOPPED };
@@ -82,7 +100,16 @@ int seqLen = 0;
 int seqIdx = 0;
 uint32_t noteEnd = 0;
 
+// ---------------- links ----------------
+WiFiMulti wifiMulti;
+WiFiServer tcpServer(TCP_PORT);
+WiFiClient tcpClient;
+String tcpBuf;
+bool mdnsStarted = false;
+uint32_t lastWifiTry = 0;
+
 // ---------------- prototypes ----------------
+void emit(const char *fmt, ...);
 const char *motionName(Motion m);
 void setMotion(Motion m, const char *reason);
 void emitMotion(const char *reason);
@@ -93,9 +120,24 @@ void updateSeq();
 void sendHello();
 void sendHeartbeat();
 void handleCommand(String line);
+void wifiBegin();
+void wifiLoop();
 String argValue(const String &args, const char *key);
 
 // ---------------- helpers ----------------
+// Every protocol line goes to USB serial and, if connected, the TCP client.
+void emit(const char *fmt, ...) {
+  char buf[256];
+  va_list ap;
+  va_start(ap, fmt);
+  int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  if (n <= 0) return;
+  if (n >= (int)sizeof(buf)) n = sizeof(buf) - 1;
+  Serial.write((const uint8_t *)buf, n);
+  if (tcpClient && tcpClient.connected()) tcpClient.write((const uint8_t *)buf, n);
+}
+
 unsigned long ms() {
   return (unsigned long)millis();
 }
@@ -111,7 +153,7 @@ const char *motionName(Motion m) {
 }
 
 void emitMotion(const char *reason) {
-  Serial.printf("motion,t=%lu,state=%s,reason=%s\n", ms(), motionName(motion), reason);
+  emit("motion,t=%lu,state=%s,reason=%s\n", ms(), motionName(motion), reason);
 }
 
 void motorsApply() {
@@ -137,7 +179,7 @@ void updatePhone(const char *src) {
   bool p = phoneSwitch.stable || bootToggle || simPhone;
   if (p == phone) return;
   phone = p;
-  Serial.printf("phone,t=%lu,v=%d,src=%s\n", ms(), phone ? 1 : 0, src);
+  emit("phone,t=%lu,v=%d,src=%s\n", ms(), phone ? 1 : 0, src);
   // Safety is local: if the phone is lifted while driving, stop at once.
   if (!phone && (motion == M_MOVING_AWAY || motion == M_RETURNING)) {
     setMotion(M_STOPPED, "phone_removed");
@@ -173,14 +215,17 @@ void updateSeq() {
 }
 
 void sendHello() {
-  Serial.printf("hello,t=%lu,fw=%s,board=firebeetle2_c6,proto=1\n", ms(), FW_NAME);
+  emit("hello,t=%lu,fw=%s,board=firebeetle2_c6,proto=1,ip=%s\n", ms(), FW_NAME,
+       WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "none");
 }
 
 void sendHeartbeat() {
-  Serial.printf("hb,t=%lu,n=%lu,motion=%s,phone=%d,sw=%d,btn=%d,sim=%d,heap=%lu\n",
-                ms(), (unsigned long)hbCount, motionName(motion), phone ? 1 : 0,
-                phoneSwitch.stable ? 1 : 0, bootToggle ? 1 : 0, simPhone ? 1 : 0,
-                (unsigned long)ESP.getFreeHeap());
+  bool up = WiFi.status() == WL_CONNECTED;
+  emit("hb,t=%lu,n=%lu,motion=%s,phone=%d,sw=%d,btn=%d,sim=%d,heap=%lu,wifi=%d,rssi=%d,link=%s\n",
+       ms(), (unsigned long)hbCount, motionName(motion), phone ? 1 : 0,
+       phoneSwitch.stable ? 1 : 0, bootToggle ? 1 : 0, simPhone ? 1 : 0,
+       (unsigned long)ESP.getFreeHeap(), up ? 1 : 0, up ? (int)WiFi.RSSI() : 0,
+       (tcpClient && tcpClient.connected()) ? "tcp" : "usb");
   hbCount++;
 }
 
@@ -198,11 +243,11 @@ String argValue(const String &args, const char *key) {
 }
 
 void ack(const String &cmd) {
-  Serial.printf("ack,t=%lu,cmd=%s\n", ms(), cmd.c_str());
+  emit("ack,t=%lu,cmd=%s\n", ms(), cmd.c_str());
 }
 
 void nack(const String &cmd, const char *reason) {
-  Serial.printf("nack,t=%lu,cmd=%s,reason=%s\n", ms(), cmd.c_str(), reason);
+  emit("nack,t=%lu,cmd=%s,reason=%s\n", ms(), cmd.c_str(), reason);
 }
 
 void handleCommand(String line) {
@@ -213,7 +258,7 @@ void handleCommand(String line) {
   String args = c < 0 ? "" : line.substring(c + 1);
 
   if (cmd == "ping") {
-    Serial.printf("pong,t=%lu\n", ms());
+    emit("pong,t=%lu\n", ms());
   } else if (cmd == "status") {
     sendHello();
     sendHeartbeat();
@@ -257,6 +302,58 @@ void handleCommand(String line) {
   }
 }
 
+// ---------------- Wi-Fi ----------------
+void wifiBegin() {
+#if HAVE_WIFI
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(MDNS_NAME);
+  for (size_t i = 0; i < sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]); i++) {
+    if (WIFI_NETWORKS[i][0][0]) wifiMulti.addAP(WIFI_NETWORKS[i][0], WIFI_NETWORKS[i][1]);
+  }
+#endif
+}
+
+void wifiLoop() {
+#if HAVE_WIFI
+  if (WiFi.status() != WL_CONNECTED) {
+    mdnsStarted = false;
+    if (millis() - lastWifiTry > 5000) {
+      lastWifiTry = millis();
+      wifiMulti.run(2000);  // tries the known networks; returns quickly if none
+      if (WiFi.status() == WL_CONNECTED) {
+        emit("wifi,t=%lu,state=up,ssid=%s,ip=%s,rssi=%d\n", ms(), WiFi.SSID().c_str(),
+             WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+      }
+    }
+    return;
+  }
+  if (!mdnsStarted) {
+    tcpServer.begin();
+    tcpServer.setNoDelay(true);
+    if (MDNS.begin(MDNS_NAME)) MDNS.addService("fmm", "tcp", TCP_PORT);
+    mdnsStarted = true;
+  }
+  WiFiClient incoming = tcpServer.accept();
+  if (incoming) {
+    if (tcpClient) tcpClient.stop();  // one controller at a time: newest wins
+    tcpClient = incoming;
+    tcpClient.setNoDelay(true);
+    tcpBuf = "";
+    sendHello();
+    sendHeartbeat();
+  }
+  while (tcpClient && tcpClient.connected() && tcpClient.available()) {
+    char ch = (char)tcpClient.read();
+    if (ch == '\n') {
+      handleCommand(tcpBuf);
+      tcpBuf = "";
+    } else if (ch != '\r' && tcpBuf.length() < 200) {
+      tcpBuf += ch;
+    }
+  }
+#endif
+}
+
 // ---------------- main ----------------
 void setup() {
   Serial.begin(115200);
@@ -267,6 +364,7 @@ void setup() {
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 2000) delay(10);
   phone = phoneSwitch.stable || bootToggle || simPhone;
+  wifiBegin();
   sendHello();
 }
 
@@ -280,6 +378,7 @@ void loop() {
       rxBuf += ch;
     }
   }
+  wifiLoop();
   if (phoneSwitch.update()) updatePhone("switch");
   if (BOOT_TOGGLES_PHONE && bootButton.update() && bootButton.stable) {
     bootToggle = !bootToggle;

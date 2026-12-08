@@ -145,6 +145,51 @@ class SerialTransport:
                 "error": self.last_error}
 
 
+class TcpTransport(SerialTransport):
+    """Same line protocol over Wi-Fi: the robot listens on TCP 3333 (fmm-robot.local)."""
+
+    def __init__(self, host: str, port: int = 3333):
+        super().__init__(f"{host}:{port}")
+        self.host, self.tcp_port = host, port
+
+    def _open(self):
+        import socket
+
+        sock = socket.create_connection((self.host, self.tcp_port), timeout=5)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.settimeout(0.2)
+        return _SockAdapter(sock)
+
+    def info(self) -> dict:
+        d = super().info()
+        d["kind"] = "wifi"
+        return d
+
+
+class _SockAdapter:
+    """Gives a socket the small part of the pyserial API SerialTransport uses."""
+
+    def __init__(self, sock):
+        self.sock = sock
+
+    def read(self, n: int) -> bytes:
+        import socket
+
+        try:
+            data = self.sock.recv(n)
+        except socket.timeout:
+            return b""
+        if data == b"":
+            raise ConnectionError("robot closed the connection")
+        return data
+
+    def write(self, data: bytes) -> None:
+        self.sock.sendall(data)
+
+    def close(self) -> None:
+        self.sock.close()
+
+
 def list_ports() -> list[tuple[str, str]]:
     from serial.tools import list_ports as lp
 

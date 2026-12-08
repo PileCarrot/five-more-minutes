@@ -39,6 +39,13 @@ cd ~/Documents/ChatGPT/"DE IoT"
 
 Open http://127.0.0.1:8765. Ctrl+C to quit.
 
+Over Wi-Fi (board only needs power): copy `firmware/fmm_robot_c6/secrets.example.h` to `secrets.h`, fill in the dorm Wi-Fi and the phone hotspot, upload, then
+
+```bash
+.venv/bin/python -m fmm --tcp fmm-robot.local          # or the IP printed by the board
+.venv/bin/python -m fmm --tcp fmm-robot.local --lan    # also serve the page to the iPhone (token in URL)
+```
+
 Close Arduino IDE's Serial Monitor first: a port can only be opened by one program.
 
 ## Data collection (runs alongside the controller)

@@ -113,6 +113,16 @@ def mac_loop(stop: threading.Event, period: float) -> None:
 
 # ---------------- Camera presence (numbers only) ----------------
 
+CAMERA_LAST_OK = [0.0]  # updated by camera_loop, watched by main()
+
+
+def list_cameras() -> list[str]:
+    """Camera names macOS knows about (order is usually the OpenCV index order)."""
+    out = _run(["system_profiler", "SPCameraDataType"])
+    return [line.strip().rstrip(":") for line in out.splitlines()
+            if line.startswith("    ") and not line.startswith("      ") and line.strip().endswith(":")]
+
+
 def camera_loop(stop: threading.Event, period: float, index: int) -> None:
     import cv2  # opencv-python 4.x
 
@@ -123,7 +133,7 @@ def camera_loop(stop: threading.Event, period: float, index: int) -> None:
     base = cv2.data.haarcascades
     frontal = cv2.CascadeClassifier(base + "haarcascade_frontalface_default.xml")
     profile = cv2.CascadeClassifier(base + "haarcascade_profileface.xml")
-    cap = cv2.VideoCapture(index)
+    cap = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)
     if not cap.isOpened():
         print("摄像头打不开：检查 系统设置 → 隐私与安全性 → 摄像头 里是否允许了终端", file=sys.stderr)
         return
@@ -134,7 +144,14 @@ def camera_loop(stop: threading.Event, period: float, index: int) -> None:
             for _ in range(3):  # drop buffered frames so the sample is current
                 cap.grab()
             ok, frame = cap.read()
+            if not ok:
+                print("摄像头读取失败，2 秒后重连", file=sys.stderr)
+                cap.release()
+                stop.wait(2)
+                cap = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)
+                continue
             if ok:
+                CAMERA_LAST_OK[0] = time.time()
                 grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 small = cv2.resize(grey, None, fx=0.5, fy=0.5)
                 faces = list(frontal.detectMultiScale(small, 1.1, 5, minSize=(40, 40)))
@@ -165,15 +182,32 @@ def main(argv=None) -> int:
         threads.append(threading.Thread(target=mac_loop, args=(stop, args.mac_period), daemon=True))
     if not args.no_camera:
         threads.append(threading.Thread(target=camera_loop, args=(stop, args.camera_period, args.camera_index), daemon=True))
+    if not args.no_camera:
+        cams = list_cameras()
+        if cams:
+            print("找到的摄像头（序号通常按这个顺序，用 --camera-index 选）:")
+            for i, name in enumerate(cams):
+                print(f"  {i}: {name}")
+        print(f"当前使用 --camera-index {args.camera_index}")
     for t in threads:
         t.start()
     print(f"正在记录 → {OUT}")
     print("Mac 活动：" + ("关" if args.no_mac else f"每 {args.mac_period:g}s"),
           "· 摄像头：" + ("关" if args.no_camera else f"每 {args.camera_period:g}s（只存数字，不存画面）"))
     print("Ctrl+C 停止")
+    started = time.time()
+    warned = False
     try:
         while any(t.is_alive() for t in threads):
             time.sleep(1)
+            if not args.no_camera:
+                last = CAMERA_LAST_OK[0] or started
+                if time.time() - last > 30 and not warned:
+                    print("⚠ 摄像头超过 30 秒没有新画面。如果用的是 iPhone（连续互通相机），"
+                          "请 Ctrl+C 后加 --camera-index 1 重试", file=sys.stderr)
+                    warned = True
+                elif time.time() - last <= 30:
+                    warned = False
     except KeyboardInterrupt:
         pass
     stop.set()

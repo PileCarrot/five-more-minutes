@@ -118,3 +118,13 @@ Covers: full session, early removal in grace / while driving / during focus, sto
 ## Not done yet
 
 Motors (DRV8833 + encoders), ToF and IR edge sensors, buzzer, battery. Wireless, auto-charging, vision and an iPhone app are later.
+
+## Analysis
+
+```bash
+.venv/bin/pip install pandas matplotlib     # once
+.venv/bin/python -m fmm.screentime_parse    # Screen Time copies -> sessions (private) + hourly usage (public)
+.venv/bin/python analysis/figures.py        # -> report/figures/*.png|pdf + summary.json
+```
+
+Figures use only real data from `data/real/`. Validation: parsed iPhone use for 1–7 Dec (9.2 h/day) vs the iPhone's own Screen Time weekly average (9 h 38 min): within ~5%.

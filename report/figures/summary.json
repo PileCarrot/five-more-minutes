@@ -1,0 +1,27 @@
+{
+  "period": "2026-11-11 to 2026-12-07",
+  "full_days": 27,
+  "mean_hours_per_day": {
+    "Mac": 6.57,
+    "iPad": 2.05,
+    "iPhone": 10.36
+  },
+  "weekday_vs_weekend_hours": {
+    "Mac": [
+      6.4,
+      6.98
+    ],
+    "iPad": [
+      1.95,
+      2.3
+    ],
+    "iPhone": [
+      10.6,
+      9.78
+    ]
+  },
+  "iphone_peak_hour": 17,
+  "mac_peak_hour": 21,
+  "iphone_minutes_00_03_mean": 89.0,
+  "days_with_iphone_use_after_midnight": 24
+}

@@ -78,3 +78,16 @@ class SingleForeground(unittest.TestCase):
               (7200.0, False, "com.netease.cloudmusic")]
         s = transitions_to_sessions(ev)
         self.assertEqual([(b, t1 - t0) for b, t0, t1 in s], [("com.netease.cloudmusic", 60.0)])
+
+
+class BrowserSplit(unittest.TestCase):
+    def test_categories_and_credit(self):
+        from fmm.browser_split import credit, web_category
+        self.assertEqual(web_category("canvas.imperial.ac.uk"), "study_work")
+        self.assertEqual(web_category("xiaohongshu.com"), "social_media")
+        self.assertEqual(web_category("search.bilibili.com"), "video_entertainment")
+        self.assertEqual(web_category("example.org"), "unclassified")
+        nav_t, nav_c = [0.0, 100.0], ["study_work", "social_media"]
+        sec = credit([(50.0, 160.0)], nav_t, nav_c)
+        self.assertAlmostEqual(sec[(0, "study_work")], 50.0)
+        self.assertAlmostEqual(sec[(0, "social_media")], 60.0)

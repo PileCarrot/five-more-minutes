@@ -45,7 +45,7 @@ Close Arduino IDE's Serial Monitor first: a port can only be opened by one progr
 
 ```bash
 # once: camera support (the controller itself only needs pyserial)
-.venv/bin/pip install opencv-python
+.venv/bin/pip install "opencv-python<5"   # 5.x has no Haar face detector
 
 # terminal 1 - robot + dock events
 .venv/bin/python -m fmm --port /dev/cu.usbmodem1101

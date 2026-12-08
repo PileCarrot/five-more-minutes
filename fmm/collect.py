@@ -16,7 +16,7 @@ Sources (one CSV row per sample, appended, flushed every row):
       brightness    mean grey level 0-255 (proxy for ambient light)
 
 Privacy: frames are analysed in memory and discarded. No image is ever saved.
-Needs `pip install opencv-python` for the camera; macOS asks once for camera
+Needs `pip install "opencv-python<5"` for the camera (5.x dropped Haar cascades); macOS asks once for camera
 permission for Terminal.
 """
 from __future__ import annotations
@@ -114,8 +114,12 @@ def mac_loop(stop: threading.Event, period: float) -> None:
 # ---------------- Camera presence (numbers only) ----------------
 
 def camera_loop(stop: threading.Event, period: float, index: int) -> None:
-    import cv2  # opencv-python
+    import cv2  # opencv-python 4.x
 
+    if not hasattr(cv2, "CascadeClassifier"):
+        print(f"OpenCV {cv2.__version__} 没有 Haar 人脸检测器。请运行："
+              '.venv/bin/pip install "opencv-python<5"', file=sys.stderr)
+        return
     base = cv2.data.haarcascades
     frontal = cv2.CascadeClassifier(base + "haarcascade_frontalface_default.xml")
     profile = cv2.CascadeClassifier(base + "haarcascade_profileface.xml")

@@ -9,7 +9,8 @@ Reads (copies made by fmm.screentime_copy, never the live system files):
 Writes to data/private/ (git-ignored, contains app names):
   app_sessions.csv   device, source, bundle_id, start_iso, end_iso, duration_s
 And to data/real/screentime/ (aggregated, no app names, safe to publish):
-  usage_hourly.csv   device, hour_iso, minutes_in_use, sessions
+  usage_hourly.csv           device, hour_iso, minutes_in_use, sessions
+  usage_hourly_category.csv  device, hour_iso, category, minutes (category only, no app names)
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .app_categories import categorize
 
 ROOT = Path(__file__).resolve().parent.parent
 COCOA = 978307200  # 2001-01-01 in Unix time
@@ -123,13 +126,16 @@ def main(argv=None) -> int:
     # hourly aggregate (minutes in use per device per hour), split sessions across hours
     minutes = defaultdict(float)
     counts = defaultdict(int)
-    for dev, _, _, t0, t1 in sessions:
+    cat_minutes = defaultdict(float)
+    for dev, _, bundle, t0, t1 in sessions:
         counts[(dev, int(t0 // 3600))] += 1
+        cat = categorize(dev, bundle)
         t = t0
         while t < t1:
             h = int(t // 3600)
             end = min(t1, (h + 1) * 3600)
             minutes[(dev, h)] += (end - t) / 60
+            cat_minutes[(dev, h, cat)] += (end - t) / 60
             t = end
     pub_dir = ROOT / "data/real/screentime"
     pub_dir.mkdir(parents=True, exist_ok=True)
@@ -139,6 +145,12 @@ def main(argv=None) -> int:
         w.writerow(["device", "hour_iso", "hour_unix", "minutes_in_use", "sessions"])
         for (dev, h) in sorted(minutes, key=lambda k: (k[0], k[1])):
             w.writerow([dev, _iso(h * 3600), h * 3600, round(min(minutes[(dev, h)], 60), 1), counts[(dev, h)]])
+
+    with open(pub_dir / "usage_hourly_category.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["device", "hour_iso", "hour_unix", "category", "minutes"])
+        for (dev, h, cat) in sorted(cat_minutes):
+            w.writerow([dev, _iso(h * 3600), h * 3600, cat, round(cat_minutes[(dev, h, cat)], 1)])
 
     by_dev = defaultdict(list)
     for dev, _, _, t0, t1 in sessions:

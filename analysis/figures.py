@@ -8,6 +8,7 @@ Outputs:
   report/figures/fig3_daily_usage.(png|pdf)
   report/figures/fig4_iphone_heatmap.(png|pdf)
   report/figures/fig5_hour_profile.(png|pdf)
+  report/figures/fig6_category_share.(png|pdf)
   report/figures/summary.json             numbers quoted in the report text
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.dates as mdates  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -137,6 +139,48 @@ def fig5_profile(df, days):
     return prof
 
 
+CAT_ORDER = ["study_work", "mixed", "social", "entertainment", "audio", "utility", "other"]
+CAT_LABEL = {"study_work": "Study / work tools", "mixed": "Mixed (AI chat, browser)", "social": "Messaging",
+             "entertainment": "Entertainment", "audio": "Music / audio", "utility": "Clock / utility", "other": "Other"}
+CAT_COLOR = dict(zip(CAT_ORDER, ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]))
+
+
+def fig6_categories(days):
+    path = ROOT / "data/real/screentime/usage_hourly_category.csv"
+    if not path.exists():
+        return None
+    c = pd.read_csv(path)
+    c["t"] = pd.to_datetime(c["hour_iso"].str[:19])
+    c = c[c["t"].dt.normalize().isin(days)]
+    hours = c.groupby(["device", "category"])["minutes"].sum().unstack(1).reindex(columns=CAT_ORDER).fillna(0) / 60
+    per_day = hours / len(days)
+    devices = [d for d in ("iPhone", "Mac", "iPad") if d in hours.index]
+    share = hours.loc[devices].div(hours.loc[devices].sum(axis=1), axis=0)
+    fig, ax = plt.subplots(figsize=(FULL_W, 1.55))
+    for i, dev in enumerate(devices):
+        left = 0.0
+        for cat in CAT_ORDER:
+            w = float(share.loc[dev, cat])
+            if w <= 0:
+                continue
+            ax.barh(i, w, left=left, height=0.62, color=CAT_COLOR[cat], edgecolor="white", linewidth=1.5)
+            if w >= 0.07:
+                ax.text(left + w / 2, i, f"{w * 100:.0f}%", ha="center", va="center", fontsize=6.5, color=INK)
+            left += w
+        ax.text(1.01, i, f"{per_day.loc[dev].sum():.1f} h/day", va="center", fontsize=7, color=INK2)
+    ax.set_yticks(range(len(devices)))
+    ax.set_yticklabels(devices)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 1)
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v * 100:.0f}%"))
+    ax.spines["left"].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+    ax.legend(handles=[Patch(color=CAT_COLOR[k], label=CAT_LABEL[k]) for k in CAT_ORDER],
+              ncol=4, frameon=False, fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.28))
+    save(fig, "fig6_category_share")
+    return per_day
+
+
 def main() -> int:
     df = load()
     days = full_days(df)
@@ -157,6 +201,14 @@ def main() -> int:
         "iphone_minutes_00_03_mean": round(float(night.mean()), 1),
         "days_with_iphone_use_after_midnight": int((night > 5).sum()),
     }
+    cats = fig6_categories(days)
+    if cats is not None:
+        summary["hours_per_day_by_category"] = {d: {k: round(float(v), 2) for k, v in cats.loc[d].items()}
+                                                for d in cats.index}
+        ip = cats.loc["iPhone"]
+        summary["iphone_leisure_range_h_per_day"] = [
+            round(float(ip["entertainment"] + ip["social"]), 2),
+            round(float(ip["entertainment"] + ip["social"] + ip["mixed"]), 2)]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))

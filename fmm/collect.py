@@ -14,8 +14,18 @@ Sources (one CSV row per sample, appended, flushed every row):
       faces         number of faces detected (frontal + profile Haar cascades)
       face_w_px     width of the largest face (proxy for distance to screen)
       brightness    mean grey level 0-255 (proxy for ambient light)
+      smiles        smiles detected inside the largest face (OpenCV smile cascade)
+      label         what the user said they were doing (work / video / off), see below
 
-Privacy: frames are analysed in memory and discarded. No image is ever saved.
+Expression experiment (opt-in):
+    python -m fmm.collect --save-faces
+  While running, type  w + Enter  = working,  v + Enter  = watching videos,
+  o + Enter = stop labelling. Only while labelled, a 64x64 grey crop of the face
+  is saved every --face-every seconds to data/private/faces/<label>/<unix>.png
+  (never committed, never put in the report).
+
+Privacy: frames are analysed in memory and discarded. No image is saved unless
+--save-faces is given, and then only the small face crop described above.
 Needs `pip install "opencv-python<5"` for the camera (5.x dropped Haar cascades); macOS asks once for camera
 permission for Terminal.
 """
@@ -55,6 +65,10 @@ class DailyCsv:
             if self._f:
                 self._f.close()
             path = self.folder / f"{self.prefix}_{day}.csv"
+            if path.exists():
+                with open(path, encoding="utf-8") as f:
+                    if f.readline().strip() != ",".join(self.header):
+                        path = self.folder / f"{self.prefix}_{day}_v2.csv"  # columns changed
             new = not path.exists()
             self._f = open(path, "a", newline="", encoding="utf-8")
             self._w = csv.writer(self._f)
@@ -114,6 +128,8 @@ def mac_loop(stop: threading.Event, period: float) -> None:
 # ---------------- Camera presence (numbers only) ----------------
 
 CAMERA_LAST_OK = [0.0]  # updated by camera_loop, watched by main()
+LABEL = ["off"]  # current activity label typed by the user
+FACES_DIR = ROOT / "data" / "private" / "faces"
 
 
 def list_cameras() -> list[str]:
@@ -123,7 +139,8 @@ def list_cameras() -> list[str]:
             if line.startswith("    ") and not line.startswith("      ") and line.strip().endswith(":")]
 
 
-def camera_loop(stop: threading.Event, period: float, index: int) -> None:
+def camera_loop(stop: threading.Event, period: float, index: int,
+                save_faces: bool = False, face_every: float = 2.0) -> None:
     import cv2  # opencv-python 4.x
 
     if not hasattr(cv2, "CascadeClassifier"):
@@ -133,11 +150,14 @@ def camera_loop(stop: threading.Event, period: float, index: int) -> None:
     base = cv2.data.haarcascades
     frontal = cv2.CascadeClassifier(base + "haarcascade_frontalface_default.xml")
     profile = cv2.CascadeClassifier(base + "haarcascade_profileface.xml")
+    smile = cv2.CascadeClassifier(base + "haarcascade_smile.xml")
+    last_face_save = 0.0
     cap = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)
     if not cap.isOpened():
         print("摄像头打不开：检查 系统设置 → 隐私与安全性 → 摄像头 里是否允许了终端", file=sys.stderr)
         return
-    out = DailyCsv(OUT, "camera", ["host_iso", "host_unix", "faces", "face_w_px", "frame_w_px", "brightness"])
+    out = DailyCsv(OUT, "camera", ["host_iso", "host_unix", "faces", "face_w_px", "frame_w_px", "brightness",
+                                   "smiles", "label"])
     try:
         while not stop.is_set():
             t0 = time.time()
@@ -158,9 +178,25 @@ def camera_loop(stop: threading.Event, period: float, index: int) -> None:
                 if not faces:
                     faces = list(profile.detectMultiScale(small, 1.1, 5, minSize=(40, 40)))
                 widest = max((int(w) * 2 for (_, _, w, _) in faces), default=0)
+                n_smiles = 0
+                crop = None
+                if faces:
+                    x, y, w, h = max(faces, key=lambda f: f[2])
+                    x, y, w, h = int(x) * 2, int(y) * 2, int(w) * 2, int(h) * 2
+                    face = grey[y:y + h, x:x + w]
+                    if face.size:
+                        lower = face[h // 2:, :]
+                        n_smiles = len(smile.detectMultiScale(lower, 1.7, 22, minSize=(w // 5, h // 10)))
+                        crop = cv2.resize(face, (64, 64))
+                label = LABEL[0]
                 out.write([now_iso(), f"{time.time():.0f}", len(faces), widest,
-                           grey.shape[1], round(float(grey.mean()), 1)])
-                del frame, grey, small  # nothing is kept
+                           grey.shape[1], round(float(grey.mean()), 1), n_smiles, label])
+                if save_faces and crop is not None and label != "off" and time.time() - last_face_save >= face_every:
+                    d = FACES_DIR / label
+                    d.mkdir(parents=True, exist_ok=True)
+                    cv2.imwrite(str(d / f"{time.time():.1f}.png"), crop)
+                    last_face_save = time.time()
+                del frame, grey, small, crop  # nothing else is kept
             stop.wait(max(0.0, period - (time.time() - t0)))
     finally:
         cap.release()
@@ -174,6 +210,8 @@ def main(argv=None) -> int:
     ap.add_argument("--camera-index", type=int, default=0)
     ap.add_argument("--camera-period", type=float, default=5.0)
     ap.add_argument("--mac-period", type=float, default=10.0)
+    ap.add_argument("--save-faces", action="store_true", help="expression experiment: save labelled face crops")
+    ap.add_argument("--face-every", type=float, default=2.0)
     args = ap.parse_args(argv)
 
     stop = threading.Event()
@@ -181,7 +219,10 @@ def main(argv=None) -> int:
     if not args.no_mac:
         threads.append(threading.Thread(target=mac_loop, args=(stop, args.mac_period), daemon=True))
     if not args.no_camera:
-        threads.append(threading.Thread(target=camera_loop, args=(stop, args.camera_period, args.camera_index), daemon=True))
+        threads.append(threading.Thread(target=camera_loop, daemon=True,
+                                        args=(stop, min(args.camera_period, args.face_every) if args.save_faces
+                                              else args.camera_period, args.camera_index,
+                                              args.save_faces, args.face_every)))
     if not args.no_camera:
         cams = list_cameras()
         if cams:
@@ -194,6 +235,17 @@ def main(argv=None) -> int:
     print(f"正在记录 → {OUT}")
     print("Mac 活动：" + ("关" if args.no_mac else f"每 {args.mac_period:g}s"),
           "· 摄像头：" + ("关" if args.no_camera else f"每 {args.camera_period:g}s（只存数字，不存画面）"))
+    if args.save_faces:
+        print("表情实验：输入 w 回车 = 在工作，v 回车 = 在看视频，o 回车 = 暂停标注")
+
+        def read_labels():
+            for line in sys.stdin:
+                key = line.strip().lower()
+                new = {"w": "work", "v": "video", "o": "off"}.get(key)
+                if new:
+                    LABEL[0] = new
+                    print(f"→ 当前标注：{new}")
+        threading.Thread(target=read_labels, daemon=True).start()
     print("Ctrl+C 停止")
     started = time.time()
     warned = False

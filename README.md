@@ -128,3 +128,15 @@ Motors (DRV8833 + encoders), ToF and IR edge sensors, buzzer, battery. Wireless,
 ```
 
 Figures use only real data from `data/real/`. Validation: parsed iPhone use for 1–7 Dec (9.2 h/day) vs the iPhone's own Screen Time weekly average (9 h 38 min): within ~5%.
+
+## Expression experiment (work vs videos)
+
+```bash
+.venv/bin/pip install scikit-learn                  # once
+.venv/bin/python -m fmm.collect --save-faces        # type w / v / o + Enter to label
+.venv/bin/python analysis/expression.py             # -> report/figures/fig7_expression.*
+```
+
+Protocol: same seat and lighting, alternate ~15 min work / ~15 min video at least twice.
+Saved: 64x64 grey face crops in `data/private/faces/` (never committed). Evaluation holds out whole
+recording segments (adjacent frames are near-identical) and compares against a brightness-only control.

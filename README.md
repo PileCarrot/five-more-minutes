@@ -53,6 +53,8 @@ Close Arduino IDE's Serial Monitor first: a port can only be opened by one progr
 .venv/bin/python -m fmm.collect
 # once - export past sleep/wake/display events already stored by macOS
 .venv/bin/python -m fmm.pmset_history
+# once - copy Screen Time stores (Mac + synced iPhone) to data/private/ (needs Full Disk Access)
+.venv/bin/python -m fmm.screentime_copy
 ```
 
 | file | rate | fields |

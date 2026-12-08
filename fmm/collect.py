@@ -14,6 +14,7 @@ Sources (one CSV row per sample, appended, flushed every row):
       faces         number of faces detected (frontal + profile Haar cascades)
       face_w_px     width of the largest face (proxy for distance to screen)
       brightness    mean grey level 0-255 (proxy for ambient light)
+      face_x, face_y  centre of the largest face, 0-1 of frame width/height (head movement)
       smiles        smiles detected inside the largest face (OpenCV smile cascade)
       label         what the user said they were doing (work / video / off), see below
 
@@ -65,10 +66,13 @@ class DailyCsv:
             if self._f:
                 self._f.close()
             path = self.folder / f"{self.prefix}_{day}.csv"
-            if path.exists():
+            n = 1
+            while path.exists():  # columns changed since that file was started: use a new one
                 with open(path, encoding="utf-8") as f:
-                    if f.readline().strip() != ",".join(self.header):
-                        path = self.folder / f"{self.prefix}_{day}_v2.csv"  # columns changed
+                    if f.readline().strip() == ",".join(self.header):
+                        break
+                n += 1
+                path = self.folder / f"{self.prefix}_{day}_v{n}.csv"
             new = not path.exists()
             self._f = open(path, "a", newline="", encoding="utf-8")
             self._w = csv.writer(self._f)
@@ -157,7 +161,7 @@ def camera_loop(stop: threading.Event, period: float, index: int,
         print("摄像头打不开：检查 系统设置 → 隐私与安全性 → 摄像头 里是否允许了终端", file=sys.stderr)
         return
     out = DailyCsv(OUT, "camera", ["host_iso", "host_unix", "faces", "face_w_px", "frame_w_px", "brightness",
-                                   "smiles", "label"])
+                                   "face_x", "face_y", "smiles", "label"])
     try:
         while not stop.is_set():
             t0 = time.time()
@@ -180,9 +184,12 @@ def camera_loop(stop: threading.Event, period: float, index: int,
                 widest = max((int(w) * 2 for (_, _, w, _) in faces), default=0)
                 n_smiles = 0
                 crop = None
+                fx = fy = ""
                 if faces:
                     x, y, w, h = max(faces, key=lambda f: f[2])
                     x, y, w, h = int(x) * 2, int(y) * 2, int(w) * 2, int(h) * 2
+                    fx = round((x + w / 2) / grey.shape[1], 4)
+                    fy = round((y + h / 2) / grey.shape[0], 4)
                     face = grey[y:y + h, x:x + w]
                     if face.size:
                         lower = face[h // 2:, :]
@@ -190,7 +197,7 @@ def camera_loop(stop: threading.Event, period: float, index: int,
                         crop = cv2.resize(face, (64, 64))
                 label = LABEL[0]
                 out.write([now_iso(), f"{time.time():.0f}", len(faces), widest,
-                           grey.shape[1], round(float(grey.mean()), 1), n_smiles, label])
+                           grey.shape[1], round(float(grey.mean()), 1), fx, fy, n_smiles, label])
                 if save_faces and crop is not None and label != "off" and time.time() - last_face_save >= face_every:
                     d = FACES_DIR / label
                     d.mkdir(parents=True, exist_ok=True)

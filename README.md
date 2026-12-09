@@ -17,6 +17,7 @@ fmm/                       Mac side (Python 3.10, stdlib + pyserial)
 firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino)
 docs/protocol.md           serial message format
 docs/coursework.md         coursework brief, deadline, report plan, checklist
+docs/background_self_reports.md  qualitative N=1 background (coarse, no personal detail)
 tests/                     end-to-end tests with a fake clock, collector parsers
 config.json                all timings and undecided rules
 data/real/, data/sim/      logs (git-ignored)

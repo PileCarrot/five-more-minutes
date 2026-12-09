@@ -6,11 +6,19 @@ set -e
 cd "$(dirname "$0")"
 SCAD=five_more_minutes_car.scad
 OS=""
-for c in "/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD" \
-         /Applications/OpenSCAD*.app/Contents/MacOS/OpenSCAD "$(command -v openscad || true)"; do
-  if [ -x "$c" ]; then OS="$c"; break; fi
-done
-if [ -z "$OS" ]; then echo "OpenSCAD not found in /Applications"; exit 1; fi
+# wherever it is installed: Spotlight by bundle id, then common locations
+APPS=$(mdfind "kMDItemCFBundleIdentifier == 'org.openscad.OpenSCAD'" 2>/dev/null)
+while IFS= read -r app; do
+  [ -n "$app" ] && [ -x "$app/Contents/MacOS/OpenSCAD" ] && { OS="$app/Contents/MacOS/OpenSCAD"; break; }
+done <<< "$APPS"
+if [ -z "$OS" ]; then
+  for c in /Applications/OpenSCAD*.app/Contents/MacOS/OpenSCAD "$HOME"/Applications/OpenSCAD*.app/Contents/MacOS/OpenSCAD \
+           "$(command -v openscad || true)"; do
+    if [ -x "$c" ]; then OS="$c"; break; fi
+  done
+fi
+if [ -z "$OS" ]; then echo "OpenSCAD not found (looked up org.openscad.OpenSCAD with Spotlight)"; exit 1; fi
+echo "OpenSCAD: $OS"
 mkdir -p stl
 PARTS=("$@")
 [ ${#PARTS[@]} -eq 0 ] && PARTS=(test base shell stand)

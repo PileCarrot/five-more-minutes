@@ -4,8 +4,8 @@
 // VL53L3CX ToF sensor and Maker Reflect IR edge sensors. Every part is
 // optional: with nothing connected the firmware behaves like v2 (timed
 // motion, same protocol - docs/protocol.md; wiring - docs/wiring.md).
-// ToF needs the Arduino library "VL53L3CX" (stm32duino) from Library Manager;
-// without it the firmware still builds and reports tof=no_library.
+// ToF uses the stm32duino VL53L3CX driver vendored in ./src; without it the
+// firmware still builds and reports tof=no_library.
 //
 // Arduino IDE settings:
 //   Board: "DFRobot FireBeetle 2 ESP32-C6" (or "ESP32C6 Dev Module")
@@ -26,7 +26,13 @@
 #include <WiFiMulti.h>
 #include <ESPmDNS.h>
 #include <Wire.h>
-#if __has_include(<vl53lx_class.h>)
+// The stm32duino VL53L3CX library is declared "stm32 only", so the IDE skips it
+// for the ESP32. Its sources are vendored in ./src (BSD-3, see src/LICENSE.md):
+//   cp -R ~/Documents/Arduino/libraries/STM32duino_VL53L3CX/src/. firmware/fmm_robot_c6/src/
+#if __has_include("src/vl53lx_class.h")
+#include "src/vl53lx_class.h"
+#define HAVE_TOF 1
+#elif __has_include(<vl53lx_class.h>)
 #include <vl53lx_class.h>
 #define HAVE_TOF 1
 #else

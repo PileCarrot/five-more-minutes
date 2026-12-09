@@ -20,7 +20,7 @@ Not used: GPIO9 (BOOT button = phone toggle for testing), GPIO15 (LED), GPIO0 (b
 
 ## Bring-up order
 1. Board alone over USB: `hello` shows `fw=fmm_c6_v3`, then `sensors,...,tof=…,motors=1`.
-2. ToF: install the Arduino library **VL53L3CX** (stm32duino) → `tof=ok`, `tof,mm=…` lines at 1 Hz (5 Hz while moving).
+2. ToF: the stm32duino **VL53L3CX** driver is declared STM32-only, so it is vendored into `firmware/fmm_robot_c6/src/` (BSD-3). Boot shows `tof=ok`, then `tof,mm=…` at 1 Hz (5 Hz while moving). Tools → Partition Scheme: **Huge APP (3MB No OTA)**.
 3. One IR sensor on GPIO2: read `ir,fl=…` on the desk and held over the edge; set `IR_EDGE_THRESHOLD` between the two.
 4. Motors with wheels in the air: send `drive,l=40,r=40,ms=1000`, then `drive,l=-40,r=-40,ms=1000`. Swap a motor's two wires if it turns the wrong way. Watch `enc,l=…,r=…` rise.
 5. Measure encoder pulses for the desk distance, set `TRAVEL_COUNTS`; adjust `TRIM_RIGHT` if it veers.

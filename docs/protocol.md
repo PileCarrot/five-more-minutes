@@ -49,4 +49,4 @@ The board stops by itself when the phone is lifted while `moving_away` or `retur
 `python -m fmm --tcp fmm-robot.local --lan` prints a URL with a random token `k`.
 
 - `GET /?k=…` — the dashboard on the phone (Safari → Share → Add to Home Screen)
-- `POST /api/event?k=…` with JSON `{"type": "app_open", "app": "bilibili"}` — sent by an iPhone Shortcuts automation ("When <app> is opened → Get contents of URL"). Idle: short beep + "five more minutes?" prompt. During focus: sad beep. Logged as `iphone` events.
+- `GET or POST /api/event?k=…&type=app_open&app=Safari` (parameters in the URL, simplest for Shortcuts), or JSON body `{"type": "app_open", "app": "bilibili"}` — sent by an iPhone Shortcuts automation ("When <app> is opened → Get contents of URL"). Idle: short beep + "five more minutes?" prompt. During focus: sad beep. Logged as `iphone` events.

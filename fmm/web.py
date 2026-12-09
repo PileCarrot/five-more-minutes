@@ -32,9 +32,33 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
                               f"{self.path.split('?')[0]} from {self.client_address[0]}", "")
             return ok
 
+        def _event(self, body: bytes) -> None:
+            """iPhone event. Accepts JSON body, form body or URL parameters, so an
+            iOS Shortcut can be just one URL: /api/event?k=..&type=app_open&app=Safari"""
+            from urllib.parse import parse_qs, urlparse
+            data = {}
+            if body:
+                try:
+                    j = json.loads(body)
+                    if isinstance(j, dict):
+                        data.update(j)
+                except ValueError:
+                    data.update({k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()})
+            data.update({k: v[0] for k, v in parse_qs(urlparse(self.path).query).items() if k != "k"})
+            if "type" not in data:
+                app.log.event("sys", "http", f"400 event without type from {self.client_address[0]}: "
+                              f"body={body[:80]!r}", "")
+                self._send(400, b'{"ok":false,"error":"missing type"}', "application/json")
+                return
+            app.enqueue_phone_event({str(k)[:20]: str(v)[:40] for k, v in data.items()})
+            self._send(200, b'{"ok":true}', "application/json")
+
         def do_GET(self):
             if not self._authorised():
                 self._send(403, b"forbidden", "text/plain")
+                return
+            if self.path.split("?", 1)[0] == "/api/event":
+                self._event(b"")
                 return
             self.path = self.path.split("?", 1)[0]
             if self.path in ("/", "/index.html"):
@@ -49,21 +73,11 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
             if not self._authorised():
                 self._send(403, b"forbidden", "text/plain")
                 return
-            self.path = self.path.split("?", 1)[0]
-            if self.path == "/api/event":
-                try:
-                    n = int(self.headers.get("Content-Length", "0"))
-                    data = json.loads(self.rfile.read(n) or b"{}")
-                except Exception:
-                    data = None
-                if not isinstance(data, dict) or "type" not in data:
-                    app.log.event("sys", "http", f"400 bad event body from {self.client_address[0]}: "
-                                  f"{str(data)[:80]}", "")
-                    self._send(400, b'{"ok":false}', "application/json")
-                    return
-                app.enqueue_phone_event({str(k)[:20]: str(v)[:40] for k, v in data.items()})
-                self._send(200, b'{"ok":true}', "application/json")
+            if self.path.split("?", 1)[0] == "/api/event":
+                n = int(self.headers.get("Content-Length", "0") or 0)
+                self._event(self.rfile.read(n) if n else b"")
                 return
+            self.path = self.path.split("?", 1)[0]
             if self.path != "/api/action":
                 self._send(404, b"not found", "text/plain")
                 return

@@ -142,6 +142,19 @@ class LanWeb(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/event", {"type": "app_open"})
 
+    def test_event_as_one_url(self):
+        url = f"http://127.0.0.1:{self.port}/api/event?k=abc123&type=app_open&app=Safari"
+        self.assertEqual(urllib.request.urlopen(url, timeout=3).status, 200)
+        self.app.step()
+        self.assertEqual(self.app.ctrl.nudges, 1)
+        self.assertIn("Safari", self.app.ctrl.note)
+
+    def test_event_without_type_is_400_and_logged(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._post("/api/event?k=abc123", {})
+        self.assertEqual(e.exception.code, 400)
+        self.assertTrue(any("400" in ev["text"] for ev in self.app.log.recent))
+
 
 if __name__ == "__main__":
     unittest.main()

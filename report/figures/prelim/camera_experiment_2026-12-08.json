@@ -1,0 +1,122 @@
+{
+  "windows": {
+    "work": 45,
+    "video": 71
+  },
+  "behaviour_model": {
+    "behaviour": {
+      "fold_balanced_accuracy": [
+        0.645,
+        0.859,
+        0.633
+      ],
+      "mean": 0.712
+    },
+    "brightness": {
+      "fold_balanced_accuracy": [
+        0.158,
+        0.682,
+        0.533
+      ],
+      "mean": 0.458
+    }
+  },
+  "feature_weights_toward_video": {
+    "presence": 0.51,
+    "face_width": 0.2,
+    "face_width_sd": -0.22,
+    "head_motion": -0.74,
+    "smile_rate": 1.39
+  },
+  "feature_means": {
+    "work": {
+      "presence": 75.03,
+      "face_width": 337.59,
+      "face_width_sd": 39.87,
+      "head_motion": 2.73,
+      "smile_rate": 7.01
+    },
+    "video": {
+      "presence": 96.89,
+      "face_width": 393.44,
+      "face_width_sd": 22.33,
+      "head_motion": 1.15,
+      "smile_rate": 42.98
+    }
+  },
+  "crops": {
+    "work": 0,
+    "video": 0
+  },
+  "smiles": {
+    "overall_smile_rate": {
+      "work": 0.083,
+      "video": 0.435
+    },
+    "segments": [
+      {
+        "segment": 0,
+        "label": "video",
+        "frames": 1119,
+        "minutes": 37.6,
+        "smile_rate": 0.408
+      },
+      {
+        "segment": 1,
+        "label": "work",
+        "frames": 76,
+        "minutes": 3.3,
+        "smile_rate": 0.184
+      },
+      {
+        "segment": 2,
+        "label": "video",
+        "frames": 563,
+        "minutes": 20.5,
+        "smile_rate": 0.327
+      },
+      {
+        "segment": 3,
+        "label": "video",
+        "frames": 337,
+        "minutes": 11.4,
+        "smile_rate": 0.703
+      },
+      {
+        "segment": 4,
+        "label": "work",
+        "frames": 204,
+        "minutes": 7.5,
+        "smile_rate": 0.049
+      },
+      {
+        "segment": 5,
+        "label": "work",
+        "frames": 19,
+        "minutes": 1.1,
+        "smile_rate": 0.053
+      },
+      {
+        "segment": 6,
+        "label": "work",
+        "frames": 16,
+        "minutes": 0.8,
+        "smile_rate": 0.0
+      },
+      {
+        "segment": 7,
+        "label": "work",
+        "frames": 44,
+        "minutes": 1.5,
+        "smile_rate": 0.045
+      },
+      {
+        "segment": 8,
+        "label": "work",
+        "frames": 647,
+        "minutes": 24.5,
+        "smile_rate": 0.087
+      }
+    ]
+  }
+}

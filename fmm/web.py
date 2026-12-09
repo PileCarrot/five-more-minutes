@@ -26,7 +26,11 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
                 return True
             from urllib.parse import parse_qs, urlparse
             q = parse_qs(urlparse(self.path).query)
-            return q.get("k", [""])[0] == token or self.headers.get("X-Token", "") == token
+            ok = q.get("k", [""])[0] == token or self.headers.get("X-Token", "") == token
+            if not ok:  # visible in the event log, so a misconfigured phone is easy to spot
+                app.log.event("sys", "http", f"403 wrong/missing token: {self.command} "
+                              f"{self.path.split('?')[0]} from {self.client_address[0]}", "")
+            return ok
 
         def do_GET(self):
             if not self._authorised():
@@ -53,6 +57,8 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
                 except Exception:
                     data = None
                 if not isinstance(data, dict) or "type" not in data:
+                    app.log.event("sys", "http", f"400 bad event body from {self.client_address[0]}: "
+                                  f"{str(data)[:80]}", "")
                     self._send(400, b'{"ok":false}', "application/json")
                     return
                 app.enqueue_phone_event({str(k)[:20]: str(v)[:40] for k, v in data.items()})

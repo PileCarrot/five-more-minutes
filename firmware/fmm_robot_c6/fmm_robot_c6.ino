@@ -1,8 +1,11 @@
-// Five More Minutes - robot firmware v1 for DFRobot FireBeetle 2 ESP32-C6
+// Five More Minutes - robot firmware v3 for DFRobot FireBeetle 2 ESP32-C6
 //
-// Tonight there are no motors: motion is simulated with timers, but the serial
-// protocol is the real one (docs/protocol.md). Later, replace motorsApply() and
-// simulateMotion() with DRV8833 + encoder code; the Mac side does not change.
+// Drives two N20 motors through a DRV8833, counts encoder pulses, reads a
+// VL53L3CX ToF sensor and Maker Reflect IR edge sensors. Every part is
+// optional: with nothing connected the firmware behaves like v2 (timed
+// motion, same protocol - docs/protocol.md; wiring - docs/wiring.md).
+// ToF needs the Arduino library "VL53L3CX" (stm32duino) from Library Manager;
+// without it the firmware still builds and reports tof=no_library.
 //
 // Arduino IDE settings:
 //   Board: "DFRobot FireBeetle 2 ESP32-C6" (or "ESP32C6 Dev Module")
@@ -22,6 +25,13 @@
 #include <WiFi.h>
 #include <WiFiMulti.h>
 #include <ESPmDNS.h>
+#include <Wire.h>
+#if __has_include(<vl53lx_class.h>)
+#include <vl53lx_class.h>
+#define HAVE_TOF 1
+#else
+#define HAVE_TOF 0
+#endif
 #if __has_include("secrets.h")
 #include "secrets.h"
 #define HAVE_WIFI 1
@@ -34,13 +44,29 @@ const int PIN_LED = 15;           // onboard LED (IO15 / D13)
 const int PIN_BOOT_BUTTON = 9;    // BOOT button, LOW when pressed
 const int PIN_PHONE_SWITCH = 7;   // microswitch to GND, INPUT_PULLUP; -1 = not fitted
 const int PIN_BUZZER = 14;        // buzzer signal; -1 = not fitted
+const int PIN_SDA = 19, PIN_SCL = 20;   // I2C: VL53L3CX
+const int PIN_AIN1 = 21, PIN_AIN2 = 22; // DRV8833 channel A = left motor
+const int PIN_BIN1 = 23, PIN_BIN2 = 18; // DRV8833 channel B = right motor
+const int PIN_ENC_L = 1, PIN_ENC_R = 6; // encoder channel A of each motor
+const int PIN_IR[] = {2, 3, 4, 5};      // Maker Reflect OUT: front L, front R, rear L, rear R
+const int N_IR = 4;
 
 // ---------------- behaviour ----------------
 const bool BOOT_TOGGLES_PHONE = true;
-const uint32_t SIM_TRAVEL_MS = 3000;
+const uint32_t SIM_TRAVEL_MS = 3000;  // travel time when no encoder target is set
+// ---- motion tuning (calibrate on the real desk) ----
+const bool MOTORS_ENABLED = true;     // false = timed motion only, outputs stay off
+const int DRIVE_DUTY = 55;            // % PWM while travelling (100:1 N20)
+const int TRIM_RIGHT = 0;             // % added to the right motor to drive straight
+const long TRAVEL_COUNTS = 0;         // >0: arrive after this many encoder pulses (avg L/R)
+const uint32_t TRAVEL_TIMEOUT_MS = 8000;
+// IR edge guard: a reading ABOVE this (12-bit ADC) on a front sensor while moving away,
+// or a rear sensor while returning, means "no table" -> stop. -1 = off until calibrated.
+const int IR_EDGE_THRESHOLD = -1;
+const uint32_t SENSOR_PERIOD_MS = 200;
 const uint32_t DEBOUNCE_MS = 30;
 const uint32_t HEARTBEAT_MS = 1000;
-const char *FW_NAME = "fmm_c6_v2";
+const char *FW_NAME = "fmm_c6_v3";
 const uint16_t TCP_PORT = 3333;
 const char *MDNS_NAME = "fmm-robot";
 
@@ -100,6 +126,21 @@ int seqLen = 0;
 int seqIdx = 0;
 uint32_t noteEnd = 0;
 
+// ---------------- motors / sensors state ----------------
+volatile long encL = 0, encR = 0;
+long encAtStart = 0;
+uint32_t lastSensor = 0, lastReport = 0;
+uint32_t manualUntil = 0;  // manual 'drive' command active until this time
+int irRaw[4] = {0, 0, 0, 0};
+bool tofOk = false;
+int tofMm = -1, tofStatus = -1;
+#if HAVE_TOF
+VL53LX tof(&Wire, -1);  // XSHUT not connected (pulled up on the breakout)
+#endif
+
+void IRAM_ATTR isrEncL() { encL++; }
+void IRAM_ATTR isrEncR() { encR++; }
+
 // ---------------- links ----------------
 WiFiMulti wifiMulti;
 WiFiServer tcpServer(TCP_PORT);
@@ -114,6 +155,11 @@ const char *motionName(Motion m);
 void setMotion(Motion m, const char *reason);
 void emitMotion(const char *reason);
 void motorsApply();
+void driveLR(int left, int right);
+void sensorsBegin();
+void readSensors();
+void reportSensors();
+void updateMotion();
 void updatePhone(const char *src);
 void startSeq(const uint16_t (*s)[2], int n);
 void updateSeq();
@@ -156,8 +202,26 @@ void emitMotion(const char *reason) {
   emit("motion,t=%lu,state=%s,reason=%s\n", ms(), motionName(motion), reason);
 }
 
+void motorOut(int in1, int in2, int duty) {
+  // DRV8833: forward = PWM on IN1, IN2 low; reverse = IN1 low, PWM on IN2; 0 = coast
+  if (!MOTORS_ENABLED) return;
+  int d = constrain(abs(duty), 0, 100) * 1023 / 100;
+  if (duty > 0) { ledcWrite(in1, d); ledcWrite(in2, 0); }
+  else if (duty < 0) { ledcWrite(in1, 0); ledcWrite(in2, d); }
+  else { ledcWrite(in1, 0); ledcWrite(in2, 0); }
+}
+
+void driveLR(int left, int right) {
+  motorOut(PIN_AIN1, PIN_AIN2, left);
+  motorOut(PIN_BIN1, PIN_BIN2, right);
+}
+
 void motorsApply() {
-  // TODO(motors): drive DRV8833 according to `motion`. Tonight: nothing to drive.
+  int d = DRIVE_DUTY;
+  if (motion == M_MOVING_AWAY) driveLR(d, d + TRIM_RIGHT);
+  else if (motion == M_RETURNING) driveLR(-d, -(d + TRIM_RIGHT));
+  else driveLR(0, 0);
+  encAtStart = (encL + encR) / 2;
 }
 
 void setMotion(Motion m, const char *reason) {
@@ -167,12 +231,81 @@ void setMotion(Motion m, const char *reason) {
   emitMotion(reason);
 }
 
-void simulateMotion() {
-  if (motion == M_MOVING_AWAY && millis() - motionSince >= SIM_TRAVEL_MS) {
-    setMotion(M_FAR, "arrived");
-  } else if (motion == M_RETURNING && millis() - motionSince >= SIM_TRAVEL_MS) {
-    setMotion(M_HOME, "arrived");
+bool edgeAhead() {
+  if (IR_EDGE_THRESHOLD < 0) return false;
+  if (motion == M_MOVING_AWAY) return irRaw[0] > IR_EDGE_THRESHOLD || irRaw[1] > IR_EDGE_THRESHOLD;
+  if (motion == M_RETURNING) return irRaw[2] > IR_EDGE_THRESHOLD || irRaw[3] > IR_EDGE_THRESHOLD;
+  return false;
+}
+
+void updateMotion() {
+  if (motion != M_MOVING_AWAY && motion != M_RETURNING) return;
+  uint32_t el = millis() - motionSince;
+  long travelled = (encL + encR) / 2 - encAtStart;
+  if (edgeAhead()) {
+    setMotion(M_STOPPED, "edge");
+  } else if (TRAVEL_COUNTS > 0 ? travelled >= TRAVEL_COUNTS : el >= SIM_TRAVEL_MS) {
+    setMotion(motion == M_MOVING_AWAY ? M_FAR : M_HOME, "arrived");
+  } else if (el >= TRAVEL_TIMEOUT_MS) {
+    setMotion(M_STOPPED, "timeout");
   }
+}
+
+void readSensors() {
+  for (int i = 0; i < N_IR; i++) irRaw[i] = analogRead(PIN_IR[i]);
+#if HAVE_TOF
+  if (tofOk) {
+    uint8_t ready = 0;
+    if (tof.VL53LX_GetMeasurementDataReady(&ready) == 0 && ready) {
+      VL53LX_MultiRangingData_t data;
+      if (tof.VL53LX_GetMultiRangingData(&data) == 0) {
+        tofMm = -1;
+        tofStatus = data.NumberOfObjectsFound > 0 ? data.RangeData[0].RangeStatus : -1;
+        for (int j = 0; j < data.NumberOfObjectsFound; j++) {  // nearest valid object
+          if (data.RangeData[j].RangeStatus == 0 &&
+              (tofMm < 0 || data.RangeData[j].RangeMilliMeter < tofMm)) {
+            tofMm = data.RangeData[j].RangeMilliMeter;
+            tofStatus = 0;
+          }
+        }
+      }
+      tof.VL53LX_ClearInterruptAndStartMeasurement();
+    }
+  }
+#endif
+}
+
+void reportSensors() {
+  emit("ir,t=%lu,fl=%d,fr=%d,rl=%d,rr=%d\n", ms(), irRaw[0], irRaw[1], irRaw[2], irRaw[3]);
+  emit("enc,t=%lu,l=%ld,r=%ld\n", ms(), (long)encL, (long)encR);
+  if (tofOk) emit("tof,t=%lu,mm=%d,status=%d\n", ms(), tofMm, tofStatus);
+}
+
+void sensorsBegin() {
+  analogReadResolution(12);
+  for (int i = 0; i < N_IR; i++) pinMode(PIN_IR[i], INPUT);
+  pinMode(PIN_ENC_L, INPUT_PULLUP);
+  pinMode(PIN_ENC_R, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_L), isrEncL, RISING);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_R), isrEncR, RISING);
+  if (MOTORS_ENABLED) {
+    const int pins[] = {PIN_AIN1, PIN_AIN2, PIN_BIN1, PIN_BIN2};
+    for (int p : pins) ledcAttach(p, 20000, 10);  // 20 kHz PWM: inaudible
+    driveLR(0, 0);
+  }
+  Wire.begin(PIN_SDA, PIN_SCL);
+  Wire.setClock(400000);
+#if HAVE_TOF
+  Wire.beginTransmission(0x29);
+  if (Wire.endTransmission() == 0) {  // only start the driver if the sensor answers
+    tof.begin();
+    tof.VL53LX_Off();
+    tofOk = tof.InitSensor(0x12) == 0;
+    if (tofOk) tof.VL53LX_StartMeasurement();
+  }
+#endif
+  emit("sensors,t=%lu,tof=%s,motors=%d,edge_threshold=%d\n", ms(),
+       HAVE_TOF ? (tofOk ? "ok" : "absent") : "no_library", MOTORS_ENABLED ? 1 : 0, IR_EDGE_THRESHOLD);
 }
 
 void updatePhone(const char *src) {
@@ -293,6 +426,20 @@ void handleCommand(String line) {
     else if (p == "happy") startSeq(PAT_HAPPY, 5);
     else startSeq(PAT_SHORT, 1);
     ack(cmd);
+  } else if (cmd == "drive") {
+    // bench test: drive,l=40,r=40,ms=1000  (duty -100..100; wheels off the ground!)
+    int l = argValue(args, "l").toInt(), r = argValue(args, "r").toInt();
+    int dur = argValue(args, "ms").toInt();
+    if (dur <= 0) dur = 1000;
+    if (motion == M_MOVING_AWAY || motion == M_RETURNING) {
+      nack(cmd, "busy");
+    } else {
+      driveLR(l, r);
+      manualUntil = millis() + (uint32_t)min(dur, 5000);
+      ack(cmd);
+    }
+  } else if (cmd == "sensors") {
+    reportSensors();
   } else if (cmd == "sim_phone") {
     simPhone = (argValue(args, "v") == "1");
     ack(cmd);
@@ -366,6 +513,7 @@ void setup() {
   phone = phoneSwitch.stable || bootToggle || simPhone;
   wifiBegin();
   sendHello();
+  sensorsBegin();
 }
 
 void loop() {
@@ -384,7 +532,20 @@ void loop() {
     bootToggle = !bootToggle;
     updatePhone("button");
   }
-  simulateMotion();
+  if (manualUntil && (int32_t)(millis() - manualUntil) >= 0) {
+    manualUntil = 0;
+    motorsApply();  // back to what the motion state says (normally: stopped)
+  }
+  if (millis() - lastSensor >= SENSOR_PERIOD_MS) {
+    lastSensor = millis();
+    readSensors();
+    bool moving = motion == M_MOVING_AWAY || motion == M_RETURNING || manualUntil;
+    if (moving || millis() - lastReport >= 1000) {  // 5 Hz while moving, 1 Hz idle
+      lastReport = millis();
+      reportSensors();
+    }
+  }
+  updateMotion();
   updateSeq();
   if (millis() - lastHb >= HEARTBEAT_MS) {
     lastHb = millis();

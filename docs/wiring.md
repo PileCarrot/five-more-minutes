@@ -1,0 +1,26 @@
+# Wiring — FireBeetle 2 ESP32-C6 (firmware v3)
+
+Pin numbers are GPIOs (silkscreen D-labels where known). All sensor VCC = 3V3; all GNDs common.
+
+| part | part pin | FireBeetle |
+|---|---|---|
+| VL53L3CX ToF | VCC / GND / SDA / SCL | 3V3 / GND / GPIO19 / GPIO20 (XSHUT, GPIO1 not connected) |
+| phone microswitch | 2 legs | GPIO7 (D1) and GND (INPUT_PULLUP, pressed = phone on) |
+| buzzer (optional) | signal / GND | GPIO14 (D3) / GND |
+| DRV8833 | AIN1 / AIN2 (left motor) | GPIO21 / GPIO22 |
+| | BIN1 / BIN2 (right motor) | GPIO23 / GPIO18 (D7) |
+| | VIN / GND | separate motor supply 2.7–10.8 V (4×AA = 6 V) / GND shared with the board |
+| | AOUT1-2 / BOUT1-2 | left motor / right motor |
+| | nSLEEP | leave open (pulled high on the carrier) |
+| left encoder | VCC / GND / A | 3V3 / GND / GPIO1 (D6) |
+| right encoder | VCC / GND / A | 3V3 / GND / GPIO6 (D12) |
+| Maker Reflect ×4 | VCC / GND / OUT | 3V3 / GND / GPIO2 (front L), GPIO3 (front R), GPIO4 (rear L), GPIO5 (rear R) |
+
+Not used: GPIO9 (BOOT button = phone toggle for testing), GPIO15 (LED), GPIO0 (battery sense), GPIO12/13 (USB), GPIO8 (strapping), GPIO16/17 (UART0).
+
+## Bring-up order
+1. Board alone over USB: `hello` shows `fw=fmm_c6_v3`, then `sensors,...,tof=…,motors=1`.
+2. ToF: install the Arduino library **VL53L3CX** (stm32duino) → `tof=ok`, `tof,mm=…` lines at 1 Hz (5 Hz while moving).
+3. One IR sensor on GPIO2: read `ir,fl=…` on the desk and held over the edge; set `IR_EDGE_THRESHOLD` between the two.
+4. Motors with wheels in the air: send `drive,l=40,r=40,ms=1000`, then `drive,l=-40,r=-40,ms=1000`. Swap a motor's two wires if it turns the wrong way. Watch `enc,l=…,r=…` rise.
+5. Measure encoder pulses for the desk distance, set `TRAVEL_COUNTS`; adjust `TRIM_RIGHT` if it veers.

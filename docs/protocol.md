@@ -20,7 +20,11 @@ Values never contain commas or newlines. `t` is the board's `millis()` when the 
 | `hb` | `t, n, motion, phone, sw, btn, sim, heap, wifi, rssi, link` | heartbeat every 1 s; Mac resyncs phone state from it; `link` = tcp or usb |
 | `wifi` | `t, state, ssid, ip, rssi` | joined a Wi-Fi network |
 | `phone` | `t, v` (0/1), `src` (switch/button/sim) | debounced change of "phone on the dock" |
-| `motion` | `t, state, reason` | robot position changed. state: `home`, `moving_away`, `far`, `returning`, `stopped`. reason: `cmd`, `arrived`, `phone_removed`, `already_far`, `already_home` |
+| `motion` | `t, state, reason` | robot position changed. state: `home`, `moving_away`, `far`, `returning`, `stopped`. reason: `cmd`, `arrived`, `phone_removed`, `edge` (IR saw no table), `timeout`, `already_far`, `already_home` |
+| `sensors` | `t, tof, motors, edge_threshold` | at boot: which parts were found (`tof=ok/absent/no_library`) |
+| `tof` | `t, mm, status` | nearest valid ToF distance (status 0 = valid; mm=-1 none); 5 Hz moving, 1 Hz idle |
+| `ir` | `t, fl, fr, rl, rr` | raw 12-bit IR reflectance, front/rear left/right |
+| `enc` | `t, l, r` | cumulative encoder pulses (channel A) |
 | `ack` | `t, cmd` | command accepted |
 | `nack` | `t, cmd, reason` | command refused (`no_phone`, `unknown`) |
 | `pong` | `t` | reply to `ping` |
@@ -38,6 +42,8 @@ Suggested shapes: `imu,t=..,ax=..,ay=..,az=..` · `tof,t=..,mm=..` · `ir,t=..,a
 | `beep` | `pattern` = `short` / `sad` / `happy` | buzzer + LED pattern |
 | `sim_phone` | `v` = 0/1 | pretend the phone is placed/taken (web page buttons) |
 | `status` | – | board replies `hello` + `hb` |
+| `drive` | `l, r` (-100..100 %), `ms` (≤ 5000) | bench test of the motors; refused while travelling |
+| `sensors` | – | report `ir`, `enc`, `tof` now |
 | `ping` | – | board replies `pong` |
 
 ## Safety rule

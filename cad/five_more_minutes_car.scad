@@ -32,6 +32,7 @@ motor_h   = 10;         // N20 截面高（竖直）
 motor_total_len = 30.5; // 含编码器、不含轴
 tube_len  = 20;         // 电机套筒长度（从车身侧边往里）
 tube_wall = 1.6;
+motor_win_w = 20;      // 底板中间电机开窗的宽度（前后方向）
 
 // ===== 万向球 Pololu 3/8" =====
 caster_h            = 10.2;  // 不加垫片
@@ -63,10 +64,13 @@ ir_y      = 22;
 tof_win_w = 12;
 tof_win_h = 8;
 
-// ===== 微动开关【实测】默认按常见 SS-5GL 尺寸 =====
-sw_l   = 19.8;          // 本体长（杠杆方向）
-sw_t   = 6.4;           // 本体厚
-sw_hgt = 10.2;          // 本体高（不含杠杆和引脚）
+// ===== 微动开关：标准 V 型 "GAME SWITCH"（按照片和尺子估算）=====
+sw_l   = 27.8;          // 本体长（杠杆方向）
+sw_t   = 10.3;          // 本体厚
+sw_hgt = 15.9;          // 本体高（不含杠杆和引脚）
+sw_term_len = 11;       // 本体一端伸出的引脚长度（杠杆的另一端）
+sw_lever_over = 13;     // 杠杆伸出本体另一端的长度
+sw_lever_relief = 5;    // 杠杆下方让位槽深度
 
 // ===== 手机支架 =====
 stand_x = 15;           // 支架在车顶的前后位置
@@ -74,7 +78,7 @@ rail_t  = 3;
 rail_h  = 15;
 back_h  = 90;
 back_t  = 3;
-ledge_h = 13;           // 托台高度，要 >= sw_hgt + 1.5
+ledge_h = 18;           // 托台高度，要 >= sw_hgt + 1.5
 lip_t   = 3;
 lip_h   = 6;
 base_t  = 3;
@@ -138,12 +142,9 @@ module base() {
         }
         // 电机插槽（电机从侧面插进去，齿轮箱端面和车身侧边齐平）
         for (s = [-1, 1]) motor_channel(s);
-        // 编码器端的开窗：编码器可以往上探，也当走线孔
-        for (s = [-1, 1])
-            translate([axle_x - 10,
-                       (s > 0) ? body_W/2 - motor_total_len - 1 : -body_W/2 + tube_len,
-                       -1])
-                cube([20, motor_total_len - tube_len + 1, plate_t + 2]);
+        // 两个电机之间整段打通：方便把电机从侧面推进套筒，编码器可以往上探，也当走线孔
+        translate([axle_x - motor_win_w/2, -(body_W/2 - tube_len), -1])
+            cube([motor_win_w, body_W - 2*tube_len, plate_t + 2]);
         // 扎带孔（扎带绕过套筒固定电机）
         for (s = [-1, 1], sx = [-1, 1])
             translate([axle_x + sx*(tube_ox/2 + 2) - 1.25, s*(body_W/2 - tube_len/2) - 2, -1])
@@ -190,7 +191,7 @@ module shell() {
         for (p = stand_screws)
             translate([stand_x + p[0], p[1], inner_h - 1]) cylinder(d = screw_clear_d, h = lid_t + 2);
         // 顶盖上的开关走线孔
-        translate([stand_x + ch_x - 8, -7, inner_h - 1]) cube([16, 14, lid_t + 2]);
+        translate([stand_x + ch_x - 8, -16, inner_h - 1]) cube([16, 24, lid_t + 2]);
     }
 }
 
@@ -211,8 +212,14 @@ module cradle_cuts() {
     // 微动开关槽（开关本体顶面和托台表面齐平）
     translate([pt/2 - (sw_t + tol)/2, -(sw_l + tol)/2, -(sw_hgt + tol)])
         cube([sw_t + tol, sw_l + tol, sw_hgt + tol + 1]);
-    // 引脚 / 走线通道，一直通到支架底面
-    translate([pt/2 - 3, -5, -(ledge_h + 80)]) cube([6, 10, 80 + ledge_h - sw_hgt]);
+    // 本体一端伸出的引脚（-y 方向）
+    translate([pt/2 - (sw_t + tol)/2, -(sw_l + tol)/2 - sw_term_len, -(sw_hgt + tol)])
+        cube([sw_t + tol, sw_term_len + 0.01, sw_hgt + tol + 1]);
+    // 杠杆伸出端下方的让位槽（+y 方向），杠杆被压下时不会顶到托台
+    translate([pt/2 - 3, (sw_l + tol)/2 - 0.01, -sw_lever_relief])
+        cube([6, sw_lever_over, sw_lever_relief + 1]);
+    // 底部引脚 / 走线通道，一直通到支架底面
+    translate([pt/2 - 4, -12, -(ledge_h + 80)]) cube([8, 16, 80 + ledge_h - sw_hgt]);
 }
 
 module stand() {

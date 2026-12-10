@@ -28,4 +28,9 @@ Not used: GPIO9 (BOOT button = phone toggle for testing), GPIO15 (LED), GPIO0 (b
 
 ## Camera node (XIAO ESP32-S3 Sense, optional)
 
-Separate board, own USB power, no wires to the FireBeetle. `firmware/fmm_cam_xiao`: copy `secrets.example.h` to `secrets.h`, board **XIAO_ESP32S3**, **PSRAM: OPI PSRAM**, USB CDC On Boot: Enabled, Huge APP. It serves `http://fmm-cam.local/stream`; the Mac runs the recognition (`python -m fmm.gesture --source http://fmm-cam.local/stream`). User LED on = someone is watching the stream.
+Mounted at the front of the car, facing the user: XIAO 5V ← FireBeetle VCC (≈5 V on USB), GND ← GND; no data wires (video goes over Wi-Fi to the Mac). For bench tests it can also run on its own USB. `firmware/fmm_cam_xiao`: copy `secrets.example.h` to `secrets.h`, board **XIAO_ESP32S3**, **PSRAM: OPI PSRAM**, USB CDC On Boot: Enabled, Huge APP. It serves `http://fmm-cam.local/stream`; the Mac runs the recognition (`python -m fmm.gesture --source http://fmm-cam.local/stream`). User LED on = someone is watching the stream.
+
+## Route (how the car moves)
+
+- **v1, in firmware v3/v4:** the dock is at one end of a desk edge. `go_away` drives straight along that edge until `TRAVEL_COUNTS` encoder pulses (calibrate on the desk; `TRIM_RIGHT` corrects drift); `return` reverses the same distance. Front/rear IR stop it at the desk edge, the ToF at obstacles, the microswitch when the phone is lifted. A fixed out-and-back line: the simplest safe route on a 1.5 m tether.
+- **v2, designed, not built:** the XIAO camera on the car finds the user's face; the Mac picks the reachable desk corner farthest from the user (corners learnt once by driving to each IR edge) and sends turn + drive legs using encoder odometry; on the way back it drives until the face is centred and the ToF reads the dock distance. IR edge stays a hard limit on the board.

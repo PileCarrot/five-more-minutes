@@ -87,7 +87,7 @@ bool cameraBegin() {
     return false;
   }
   sensor_t *s = esp_camera_sensor_get();
-  s->set_vflip(s, 1);  // module is mounted upside down on the Sense board; flip if needed
+  s->set_vflip(s, 0);  // upright with the XIAO Sense held lens-up (checked 10 Dec); set 1 if mounted flipped
   Serial.printf("camera,state=ok,psram=%d,pid=0x%x\n", psramFound() ? 1 : 0, s->id.PID);
   return true;
 }

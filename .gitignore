@@ -6,3 +6,4 @@ data/
 firmware/**/secrets.h
 cad/stl/
 firmware/**/build/
+video/

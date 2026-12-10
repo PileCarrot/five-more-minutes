@@ -13,8 +13,11 @@ fmm/                       Mac side (Python 3.10, stdlib + pyserial)
   datalog.py               CSV logs
   web.py, page.html        local web page
   collect.py               Mac activity + camera presence logger
+  gesture.py               hand gestures (MediaPipe) -> stop / recall / reset
+  face.html                robot face for the docked iPhone (/face)
   pmset_history.py         export past sleep/wake/display events
-firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino)
+firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino), v4: anti-fall + anti-collision guards
+firmware/fmm_cam_xiao/     XIAO ESP32-S3 Sense camera node: Wi-Fi MJPEG stream for the Mac
 docs/protocol.md           serial message format
 docs/wiring.md             pin allocation and bring-up order
 docs/coursework.md         coursework brief, deadline, report plan, checklist
@@ -129,7 +132,21 @@ Covers: full session, early removal in grace / while driving / during focus, sto
 ## Not done yet
 
 Hardware status and the plan for 10 Dec: `README_hardware.md` (§7 bench results, §8 schedule).
-Firmware v3 is flashed (10 Dec); motors through the DRV8833 not working yet (unsoldered headers), ToF and IR edge sensors, buzzer, battery. Wireless, auto-charging, vision and an iPhone app are later.
+Board runs firmware v3 (flashed 10 Dec). **Written but not yet run on hardware**: firmware v4 guards (anti-fall IR, anti-collision ToF; compiles), gesture control (unit-tested, not tried on a live camera), XIAO camera node (compiles, not flashed). Not working yet: motors through the DRV8833 (module probably damaged, both motors run on 5 V). Not wired: IR, ToF, encoders, buzzer; no battery. Locating the user / desk corners with the camera and an iPhone app are later.
+
+## Gesture control
+
+```bash
+.venv/bin/pip install "mediapipe==0.10.21"            # once; brings opencv-contrib-python and numpy<2
+.venv/bin/python -m fmm.gesture --list                  # which camera index is which
+.venv/bin/python -m fmm.gesture --camera-index 1 --preview --dry-run   # try it, nothing is sent
+.venv/bin/python -m fmm.gesture --camera-index 1        # with the controller running
+.venv/bin/python -m fmm.gesture --source http://fmm-cam.local/stream   # XIAO camera node instead
+```
+
+Open palm → `stop`, V sign → `recall` (robot comes back), thumbs up → `reset`; each held 0.8 s, then 3 s cooldown. Sent through the controller's own `/api/action`, so it works the same with `--sim`, USB or Wi-Fi. Log: `data/real/gesture/gestures_<date>.csv` (gesture, action, HTTP status, first sight → reply in ms). Frames stay in memory. Classifier and debouncer are unit-tested on synthetic landmarks; not yet tried with a real hand on camera.
+
+Why a camera at all: for the robot to drive away *to a useful place* or come and find the user, it needs to know where the user sits and where the desk ends. Gestures are the first use; locating the user and the desk corners from the same stream is future work.
 
 ## Analysis
 

@@ -20,8 +20,8 @@ Biggest risk is **the report: not a word written yet**. Order of work:
 - **Local safety stop**: phone lifted while moving → board stops itself in **4 ms** (`motion,state=stopped,reason=phone_removed`), Mac sends backup `stop` + sad beep.
 - **iPhone → Mac → robot**: iOS Shortcuts automation (`GET /api/event?k=…&type=app_open&app=Safari`) → nudge + beep on the robot, **≈120 ms** to robot ack. LAN page works on the phone.
 - `data/real/sessions.csv`: 4 real sessions (3 completed, 1 interrupted).
-- Board currently runs **firmware v2** (Wi-Fi, no motors). v3 compiled OK in Arduino IDE (Huge APP partition, 40 % flash) but **ToF driver not linked yet**: the stm32duino VL53L3CX library is declared stm32-only, so copy it into the sketch once, then re-upload:
-  `mkdir -p firmware/fmm_robot_c6/src && cp -R ~/Documents/Arduino/libraries/STM32duino_VL53L3CX/. firmware/fmm_robot_c6/src/` (check boot line `sensors,…,tof=ok`).
+- Board ran **firmware v2** (Wi-Fi, no motors) until 10 Dec; v3 compiled OK in Arduino IDE (Huge APP partition, 40 % flash) but **ToF driver not linked yet**: the stm32duino VL53L3CX library is declared stm32-only, so copy it into the sketch once, then re-upload:
+  **Done 10 Dec 01:40**: driver sources vendored in `firmware/fmm_robot_c6/src/` (include of ComponentObject.h changed to quotes so arduino-cli does not also link the installed library), v3 flashed with arduino-cli, boot shows `fw=fmm_c6_v3`, `motors=1`, `tof=absent` (sensor not wired yet).
 - Not tested on hardware: motors, encoders, IR edge guard (threshold disabled = -1), microswitch, buzzer (none bought; Mac plays sounds via `mac_sound`).
 
 ## 2. Data inventory (all real; nothing simulated goes into the report)

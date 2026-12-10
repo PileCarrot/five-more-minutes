@@ -27,13 +27,12 @@
 #include <ESPmDNS.h>
 #include <Wire.h>
 // The stm32duino VL53L3CX library is declared "stm32 only", so the IDE skips it
-// for the ESP32. Its sources are vendored in ./src (BSD-3, see src/LICENSE.md):
-//   cp -R ~/Documents/Arduino/libraries/STM32duino_VL53L3CX/src/. firmware/fmm_robot_c6/src/
+// for the ESP32. Its sources are vendored in ./src (BSD-3, see src/LICENSE_VL53L3CX.md):
+//   cp ~/Documents/Arduino/libraries/STM32duino_VL53L3CX/src/* firmware/fmm_robot_c6/src/
+// No fallback to <vl53lx_class.h>: arduino-cli would then also link the
+// installed library and every VL53LX symbol would be defined twice.
 #if __has_include("src/vl53lx_class.h")
 #include "src/vl53lx_class.h"
-#define HAVE_TOF 1
-#elif __has_include(<vl53lx_class.h>)
-#include <vl53lx_class.h>
 #define HAVE_TOF 1
 #else
 #define HAVE_TOF 0

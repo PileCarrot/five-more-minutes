@@ -126,7 +126,8 @@ Covers: full session, early removal in grace / while driving / during focus, sto
 
 ## Not done yet
 
-Motors (DRV8833 + encoders), ToF and IR edge sensors, buzzer, battery. Wireless, auto-charging, vision and an iPhone app are later.
+Hardware status and the plan for 10 Dec: `README_hardware.md` (§7 bench results, §8 schedule).
+Firmware v3 is flashed (10 Dec); motors through the DRV8833 not working yet (unsoldered headers), ToF and IR edge sensors, buzzer, battery. Wireless, auto-charging, vision and an iPhone app are later.
 
 ## Analysis
 

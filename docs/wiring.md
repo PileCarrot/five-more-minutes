@@ -32,5 +32,10 @@ Mounted at the front of the car, facing the user: XIAO 5V ← FireBeetle VCC (�
 
 ## Route (how the car moves)
 
-- **v1, in firmware v3/v4:** the dock is at one end of a desk edge. `go_away` drives straight along that edge until `TRAVEL_COUNTS` encoder pulses (calibrate on the desk; `TRIM_RIGHT` corrects drift); `return` reverses the same distance. Front/rear IR stop it at the desk edge, the ToF at obstacles, the microswitch when the phone is lifted. A fixed out-and-back line: the simplest safe route on a 1.5 m tether.
-- **v2, designed, not built:** the XIAO camera on the car finds the user's face; the Mac picks the reachable desk corner farthest from the user (corners learnt once by driving to each IR edge) and sends turn + drive legs using encoder odometry; on the way back it drives until the face is centred and the ToF reads the dock distance. IR edge stays a hard limit on the board.
+Docked, the phone faces the user.
+
+- **Leaving:** turn 45° on the spot → drive ~30 cm → turn another 45° → drive ~40 cm into the far wall corner, stop when the front ToF reads ~10 cm.
+- **Returning:** the same legs backwards (reverse ~40 cm, turn back 45°, reverse ~30 cm, turn back 45°), so the phone faces the user again.
+- Turns and distances are encoder counts (differential drive: a 45° spin turns each wheel by π·track/8). Distances are rough; measure them on the real desk.
+- Always on the board: IR stops at any desk edge, ToF at obstacles, the switch when the phone is lifted.
+- **Status:** firmware v4 drives only the straight legs (`TRAVEL_COUNTS`, `TRIM_RIGHT`); the two 45° turns are the next firmware change. Later (v2) the XIAO camera on the car finds the user's face and the Mac picks the corner farthest from them.

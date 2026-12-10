@@ -94,6 +94,11 @@ Interpretation (not confirmed):
 - DRV8833 path not proven yet: it was tested only with the left motor, and SLP / AISEN / BISEN were left open. On this green module (labels: GND VCC / IN, OUT × A1 A2 B1 B2 / AISEN BISEN SLP FLT) these may need SLP → 3V3 and AISEN, BISEN → GND.
 - Motors have encoders (6 wires): M1/M2 to the driver; encoder VCC/GND/A not wired yet (A → GPIO1 left, GPIO6 right).
 
+### Later the same night (all pins on both boards soldered)
+- Left motor re-stripped: **both motors turn on 5 V directly** (tested on the XIAO 5V/GND pins).
+- Through the green DRV8833 with SLP → 3V3 and GND–AISEN–BISEN bridged: **no motion**, also with IN A1 tied to 3V3 and IN A2 to GND (firmware bypassed). Firmware `drive` path checked in code: correct.
+- A wire was accidentally connected to the DRV8833 chip during soldering: treat the module as **probably damaged**. Next step: borrow any 2-channel driver (DRV8833 / TB6612 / L9110S / L298N); same two-pins-per-motor control, firmware unchanged.
+
 ## 8. Plan for 10 Dec (lab opens 09:00; viva 12:00–14:00; Canvas deadline 16:00)
 
 | time | task | done when |

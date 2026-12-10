@@ -82,7 +82,7 @@ sensor-only test, but the firmware targets the C6, so this is a test bench only.
 
 | test | result |
 |---|---|
-| Flash v3 with arduino-cli (FQBN `esp32:esp32:dfrobot_firebeetle2_esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app`) | **OK**. Boot: `hello,…,fw=fmm_c6_v3`, `sensors,…,tof=absent,motors=1,edge_threshold=-1`; Wi-Fi joins `Glide_Resident`, 10.134.39.7 |
+| Flash v3 with arduino-cli (FQBN `esp32:esp32:dfrobot_firebeetle2_esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app`) | **OK**. Boot: `hello,…,fw=fmm_c6_v3`, `sensors,…,tof=absent,motors=1,edge_threshold=-1`; Wi-Fi joins the dorm network |
 | ToF driver | vendored in `firmware/fmm_robot_c6/src/`; `RangeSensor.h` now includes `"ComponentObject.h"` (quotes), otherwise arduino-cli also links the installed library and every VL53LX symbol is defined twice. `tof=absent` = driver linked, sensor not wired |
 | Onboard LED (GPIO15) via `sim_phone,v=1` and `beep,pattern=happy` | **OK** |
 | `drive,l=40,r=0,ms=2000`, then `drive,l=±100,r=0,ms=1500` through the green DRV8833 module | board acks, **no reset** (heartbeat `t` continuous), but **left motor did not turn** |

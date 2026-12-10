@@ -15,7 +15,7 @@ Biggest risk is **the report: not a word written yet**. Order of work:
 | P2 | Gesture control, iOS app | drop unless everything above is done |
 
 ## 1. Verified on real hardware (8–9 Dec, logs in `data/real/2026-12-0*/events_*.csv`)
-- **Wi-Fi link**: FireBeetle C6 on dorm Wi-Fi (`fmm-robot.local`, was 10.134.39.7), TCP 3333. Full session over Wi-Fi with the BOOT button as the phone switch: placed → 5 s grace → go_away → far → 10 s focus → return → home → completed (`--fast`).
+- **Wi-Fi link**: FireBeetle C6 on dorm Wi-Fi (`fmm-robot.local`), TCP 3333. Full session over Wi-Fi with the BOOT button as the phone switch: placed → 5 s grace → go_away → far → 10 s focus → return → home → completed (`--fast`).
 - **Command latency**: Mac `go_away` → board `ack` ≈ **108 ms** over Wi-Fi.
 - **Local safety stop**: phone lifted while moving → board stops itself in **4 ms** (`motion,state=stopped,reason=phone_removed`), Mac sends backup `stop` + sad beep.
 - **iPhone → Mac → robot**: iOS Shortcuts automation (`GET /api/event?k=…&type=app_open&app=Safari`) → nudge + beep on the robot, **≈120 ms** to robot ack. LAN page works on the phone.

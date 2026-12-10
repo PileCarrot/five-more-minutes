@@ -88,7 +88,7 @@ body { font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; 
 
 /* ---- text ---- */
 #say { margin-top: calc(2 * var(--u)); font-size: calc(7 * var(--u)); font-weight: 600; min-height: 1.3em;
-  text-align: center; letter-spacing: .02em; }
+  text-align: center; letter-spacing: .02em; max-width: 92vw; line-height: 1.25; }
 #timer { margin-top: calc(3 * var(--u)); font-size: calc(13 * var(--u)); font-weight: 300;
   font-variant-numeric: tabular-nums; opacity: .85; min-height: 1.2em; }
 #bar { width: calc(60 * var(--u)); height: calc(1.2 * var(--u)); margin-top: calc(3 * var(--u));
@@ -166,7 +166,16 @@ function render(s) {
   }
 }
 
+// ?look=<state|stand|water|nudge|lost> shows one expression without the controller
+// (for report figures and the video)
+const FIXED = new URLSearchParams(location.search).get("look");
+
 async function refresh() {
+  if (FIXED) {
+    const all = { ...LOOK, ...REMIND, nudge: NUDGE, lost: LOST };
+    show(all[FIXED] || LOOK.idle); timer.textContent = ""; bar.style.visibility = "hidden";
+    return;
+  }
   try {
     const r = await fetch("/api/state" + Q, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);

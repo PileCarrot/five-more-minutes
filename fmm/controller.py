@@ -34,6 +34,8 @@ STATE_LABELS = {
 }
 
 ACTIVE = {"grace", "departing", "focus", "returning"}
+# reasons the board stops by itself (anti-fall IR / anti-collision ToF) -> page note
+GUARD_NOTES = {"edge": "前面是桌边，机器人自己停下了", "obstacle": "前面有障碍物，机器人自己停下了"}
 
 
 class Controller:
@@ -179,6 +181,16 @@ class Controller:
             self._end_session("completed")
             self.beep(self.cfg["sounds"]["done"])
             self._set("done", "robot back home")
+        elif m == "stopped" and reason in GUARD_NOTES and self.state in ("departing", "returning"):
+            # the board stopped itself at a desk edge / obstacle: don't wait for the timeout
+            self.log.event("sys", "guard", f"robot stopped: {reason} while {self.state}", self.state)
+            if self.state == "departing":
+                self._end_session("failed", f"robot guard: {reason}")
+            else:  # focus was already complete
+                self._end_session("completed", f"robot guard on the way back: {reason}")
+            self.beep(self.cfg["early_removal"]["beep"])
+            self.note = GUARD_NOTES[reason]
+            self._set("stopped", f"robot guard: {reason}")
 
     def on_phone_event(self, fields: dict) -> None:
         """iPhone reported something (Shortcuts automation). Opening a distracting app

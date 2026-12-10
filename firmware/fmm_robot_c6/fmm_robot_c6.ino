@@ -26,6 +26,7 @@
 #include <WiFiMulti.h>
 #include <ESPmDNS.h>
 #include <Wire.h>
+#include <Preferences.h>  // NVS: guard thresholds survive a reset
 // The stm32duino VL53L3CX library is declared "stm32 only", so the IDE skips it
 // for the ESP32. Its sources are vendored in ./src (BSD-3, see src/LICENSE_VL53L3CX.md):
 //   cp ~/Documents/Arduino/libraries/STM32duino_VL53L3CX/src/* firmware/fmm_robot_c6/src/
@@ -65,13 +66,19 @@ const int DRIVE_DUTY = 55;            // % PWM while travelling (100:1 N20)
 const int TRIM_RIGHT = 0;             // % added to the right motor to drive straight
 const long TRAVEL_COUNTS = 0;         // >0: arrive after this many encoder pulses (avg L/R)
 const uint32_t TRAVEL_TIMEOUT_MS = 8000;
-// IR edge guard: a reading ABOVE this (12-bit ADC) on a front sensor while moving away,
-// or a rear sensor while returning, means "no table" -> stop. -1 = off until calibrated.
+// IR edge guard (anti-fall): a front sensor past the threshold while moving forward,
+// or a rear sensor while reversing, means "no table" -> stop. Defaults below; the
+// live values are set over the link and kept in NVS:  set,edge=2500,edge_above=1
+// (edge=-1 = off until calibrated; edge_above=0 if the reading DROPS over the edge).
 const int IR_EDGE_THRESHOLD = -1;
+const bool IR_EDGE_ABOVE = true;
+// ToF obstacle guard (anti-collision): ToF on the front wall; nearer than this while
+// moving forward -> stop.  set,obstacle=100  (0 = off). Ignored when the ToF is absent.
+const int TOF_OBSTACLE_MM = 100;
 const uint32_t SENSOR_PERIOD_MS = 200;
 const uint32_t DEBOUNCE_MS = 30;
 const uint32_t HEARTBEAT_MS = 1000;
-const char *FW_NAME = "fmm_c6_v3";
+const char *FW_NAME = "fmm_c6_v4";
 const uint16_t TCP_PORT = 3333;
 const char *MDNS_NAME = "fmm-robot";
 
@@ -139,6 +146,11 @@ uint32_t manualUntil = 0;  // manual 'drive' command active until this time
 int irRaw[4] = {0, 0, 0, 0};
 bool tofOk = false;
 int tofMm = -1, tofStatus = -1;
+int edgeThreshold = IR_EDGE_THRESHOLD;  // live guard settings (NVS, see 'set')
+bool edgeAbove = IR_EDGE_ABOVE;
+int obstacleMm = TOF_OBSTACLE_MM;
+int manualL = 0, manualR = 0;           // duties of the running manual 'drive'
+Preferences prefs;
 #if HAVE_TOF
 VL53LX tof(&Wire, -1);  // XSHUT not connected (pulled up on the breakout)
 #endif
@@ -236,20 +248,63 @@ void setMotion(Motion m, const char *reason) {
   emitMotion(reason);
 }
 
-bool edgeAhead() {
-  if (IR_EDGE_THRESHOLD < 0) return false;
-  if (motion == M_MOVING_AWAY) return irRaw[0] > IR_EDGE_THRESHOLD || irRaw[1] > IR_EDGE_THRESHOLD;
-  if (motion == M_RETURNING) return irRaw[2] > IR_EDGE_THRESHOLD || irRaw[3] > IR_EDGE_THRESHOLD;
+// Direction of travel: +1 forward (front sensors matter), -1 reverse (rear), 0 still.
+int travelDir() {
+  if (motion == M_MOVING_AWAY) return 1;
+  if (motion == M_RETURNING) return -1;
+  if (manualUntil) {
+    if (manualL > 0 || manualR > 0) return 1;  // forward or turning: watch the front
+    if (manualL < 0 || manualR < 0) return -1;
+  }
+  return 0;
+}
+
+bool pastEdge(int raw) { return edgeAbove ? raw > edgeThreshold : raw < edgeThreshold; }
+
+bool edgeAhead() {  // anti-fall
+  if (edgeThreshold < 0) return false;
+  int d = travelDir();
+  if (d > 0) return pastEdge(irRaw[0]) || pastEdge(irRaw[1]);
+  if (d < 0) return pastEdge(irRaw[2]) || pastEdge(irRaw[3]);
   return false;
+}
+
+bool obstacleAhead() {  // anti-collision: ToF looks forward only
+  return tofOk && obstacleMm > 0 && travelDir() > 0 && tofMm > 0 && tofMm < obstacleMm;
+}
+
+// Called after every sensor read: stop locally, without waiting for the Mac.
+void guardCheck() {
+  const char *why = edgeAhead() ? "edge" : (obstacleAhead() ? "obstacle" : nullptr);
+  if (!why) return;
+  if (manualUntil) {
+    manualUntil = 0; manualL = manualR = 0;
+    driveLR(0, 0);
+    emit("guard,t=%lu,reason=%s,ir=%d/%d/%d/%d,tof=%d\n", ms(), why,
+         irRaw[0], irRaw[1], irRaw[2], irRaw[3], tofMm);
+  } else if (motion == M_MOVING_AWAY || motion == M_RETURNING) {
+    emit("guard,t=%lu,reason=%s,ir=%d/%d/%d/%d,tof=%d\n", ms(), why,
+         irRaw[0], irRaw[1], irRaw[2], irRaw[3], tofMm);
+    setMotion(M_STOPPED, why);
+  }
+}
+
+void emitConfig() {
+  emit("config,t=%lu,edge=%d,edge_above=%d,obstacle=%d\n", ms(), edgeThreshold, edgeAbove ? 1 : 0, obstacleMm);
+}
+
+void configLoad() {
+  prefs.begin("fmm", false);
+  edgeThreshold = prefs.getInt("edge", IR_EDGE_THRESHOLD);
+  edgeAbove = prefs.getBool("edge_above", IR_EDGE_ABOVE);
+  obstacleMm = prefs.getInt("obstacle", TOF_OBSTACLE_MM);
 }
 
 void updateMotion() {
   if (motion != M_MOVING_AWAY && motion != M_RETURNING) return;
   uint32_t el = millis() - motionSince;
   long travelled = (encL + encR) / 2 - encAtStart;
-  if (edgeAhead()) {
-    setMotion(M_STOPPED, "edge");
-  } else if (TRAVEL_COUNTS > 0 ? travelled >= TRAVEL_COUNTS : el >= SIM_TRAVEL_MS) {
+  if (TRAVEL_COUNTS > 0 ? travelled >= TRAVEL_COUNTS : el >= SIM_TRAVEL_MS) {
     setMotion(motion == M_MOVING_AWAY ? M_FAR : M_HOME, "arrived");
   } else if (el >= TRAVEL_TIMEOUT_MS) {
     setMotion(M_STOPPED, "timeout");
@@ -309,8 +364,8 @@ void sensorsBegin() {
     if (tofOk) tof.VL53LX_StartMeasurement();
   }
 #endif
-  emit("sensors,t=%lu,tof=%s,motors=%d,edge_threshold=%d\n", ms(),
-       HAVE_TOF ? (tofOk ? "ok" : "absent") : "no_library", MOTORS_ENABLED ? 1 : 0, IR_EDGE_THRESHOLD);
+  emit("sensors,t=%lu,tof=%s,motors=%d,edge_threshold=%d,obstacle=%d\n", ms(),
+       HAVE_TOF ? (tofOk ? "ok" : "absent") : "no_library", MOTORS_ENABLED ? 1 : 0, edgeThreshold, obstacleMm);
 }
 
 void updatePhone(const char *src) {
@@ -440,11 +495,23 @@ void handleCommand(String line) {
       nack(cmd, "busy");
     } else {
       driveLR(l, r);
+      manualL = l; manualR = r;
       manualUntil = millis() + (uint32_t)min(dur, 5000);
       ack(cmd);
     }
   } else if (cmd == "sensors") {
     reportSensors();
+  } else if (cmd == "set") {
+    // guard calibration, kept in NVS: set,edge=2500,edge_above=1,obstacle=100
+    String v;
+    if ((v = argValue(args, "edge")) != "") { edgeThreshold = v.toInt(); prefs.putInt("edge", edgeThreshold); }
+    if ((v = argValue(args, "edge_above")) != "") { edgeAbove = v != "0"; prefs.putBool("edge_above", edgeAbove); }
+    if ((v = argValue(args, "obstacle")) != "") { obstacleMm = v.toInt(); prefs.putInt("obstacle", obstacleMm); }
+    ack(cmd);
+    emitConfig();
+  } else if (cmd == "config") {
+    ack(cmd);
+    emitConfig();
   } else if (cmd == "sim_phone") {
     simPhone = (argValue(args, "v") == "1");
     ack(cmd);
@@ -516,9 +583,11 @@ void setup() {
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 2000) delay(10);
   phone = phoneSwitch.stable || bootToggle || simPhone;
+  configLoad();
   wifiBegin();
   sendHello();
   sensorsBegin();
+  emitConfig();
 }
 
 void loop() {
@@ -539,11 +608,13 @@ void loop() {
   }
   if (manualUntil && (int32_t)(millis() - manualUntil) >= 0) {
     manualUntil = 0;
+    manualL = manualR = 0;
     motorsApply();  // back to what the motion state says (normally: stopped)
   }
   if (millis() - lastSensor >= SENSOR_PERIOD_MS) {
     lastSensor = millis();
     readSensors();
+    guardCheck();
     bool moving = motion == M_MOVING_AWAY || motion == M_RETURNING || manualUntil;
     if (moving || millis() - lastReport >= 1000) {  // 5 Hz while moving, 1 Hz idle
       lastReport = millis();

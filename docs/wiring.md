@@ -19,8 +19,13 @@ Pin numbers are GPIOs (silkscreen D-labels where known). All sensor VCC = 3V3; a
 Not used: GPIO9 (BOOT button = phone toggle for testing), GPIO15 (LED), GPIO0 (battery sense), GPIO12/13 (USB), GPIO8 (strapping), GPIO16/17 (UART0).
 
 ## Bring-up order
-1. Board alone over USB: `hello` shows `fw=fmm_c6_v3`, then `sensors,...,tof=…,motors=1`.
+1. Board alone over USB: `hello` shows `fw=fmm_c6_v4` (v3 before 10 Dec), then `sensors,...,tof=…,motors=1`.
 2. ToF: the stm32duino **VL53L3CX** driver is declared STM32-only, so it is vendored into `firmware/fmm_robot_c6/src/` (BSD-3). Boot shows `tof=ok`, then `tof,mm=…` at 1 Hz (5 Hz while moving). Tools → Partition Scheme: **Huge APP (3MB No OTA)**.
-3. One IR sensor on GPIO2: read `ir,fl=…` on the desk and held over the edge; set `IR_EDGE_THRESHOLD` between the two.
+3. Anti-fall, one IR sensor on GPIO2 first: read `ir,fl=…` on the desk and held over the edge (`sensors` prints it now). Pick a value half way and send `set,edge=<value>,edge_above=1` (use `edge_above=0` if the reading *drops* over the edge). It is stored on the board; check with `config`. Test with `drive,l=40,r=40,ms=3000` towards the edge (hand ready): the board stops itself and prints `guard,reason=edge`.
 4. Motors with wheels in the air: send `drive,l=40,r=40,ms=1000`, then `drive,l=-40,r=-40,ms=1000`. Swap a motor's two wires if it turns the wrong way. Watch `enc,l=…,r=…` rise.
 5. Measure encoder pulses for the desk distance, set `TRAVEL_COUNTS`; adjust `TRIM_RIGHT` if it veers.
+6. Anti-collision (needs the ToF on the front wall): default stop distance 100 mm. Hold a hand in front while `drive,l=40,r=40,ms=3000`: `guard,reason=obstacle`. Change with `set,obstacle=<mm>` (0 = off).
+
+## Camera node (XIAO ESP32-S3 Sense, optional)
+
+Separate board, own USB power, no wires to the FireBeetle. `firmware/fmm_cam_xiao`: copy `secrets.example.h` to `secrets.h`, board **XIAO_ESP32S3**, **PSRAM: OPI PSRAM**, USB CDC On Boot: Enabled, Huge APP. It serves `http://fmm-cam.local/stream`; the Mac runs the recognition (`python -m fmm.gesture --source http://fmm-cam.local/stream`). User LED on = someone is watching the stream.

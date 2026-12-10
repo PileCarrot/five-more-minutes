@@ -155,6 +155,18 @@ class FlowTest(unittest.TestCase):
         h.run(5)
         self.assertEqual(h.robot.motion, "stopped")
 
+    def test_guard_stop_while_driving_is_handled_at_once(self):
+        h = self.h
+        h.act("phone_on")
+        h.run(5.2 + 1.0)
+        self.assertEqual(h.state, "departing")
+        h.robot._set_motion("stopped", "obstacle")  # what the board sends on a ToF stop
+        h.run(0.2)
+        self.assertEqual(h.state, "stopped")
+        self.assertIn("障碍物", h.app.ctrl.note)
+        self.assertEqual(h.sessions()[-1]["outcome"], "failed")
+        self.assertIn("obstacle", h.sessions()[-1]["note"])
+
     def test_early_removal_in_grace(self):
         h = self.h
         h.act("phone_on")

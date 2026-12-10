@@ -127,6 +127,10 @@ const LOOK = {
   stopped:     { face: "sleepy",     c: "#7fe7ff", say: "Taking a break" },
 };
 const NUDGE = { face: "surprised", c: "#ffb37a", say: "Hey, focus time!" };
+const REMIND = {
+  stand: { face: "surprised", c: "#ffd36e", say: "Stand up and walk a bit!", bounce: true },
+  water: { face: "happy",     c: "#7fd4ff", say: "Time for some water!", bounce: true },
+};
 const LOST  = { face: "dizzy",     c: "#ff7a7a", say: "Lost the Mac" };
 
 const body = document.body, eyes = document.getElementById("eyes");
@@ -151,7 +155,7 @@ function render(s) {
   const now = Date.now();
   if (lastNudges !== null && s.nudges > lastNudges) nudgeUntil = now + 3000;
   lastNudges = s.nudges;
-  show(now < nudgeUntil ? NUDGE : (LOOK[s.state] || LOOK.idle));
+  show(now < nudgeUntil ? NUDGE : (REMIND[s.reminder] || LOOK[s.state] || LOOK.idle));
   if (s.remaining_s !== null && s.remaining_s !== undefined && s.total_s) {
     timer.textContent = fmt(s.remaining_s);
     bar.style.visibility = "visible";

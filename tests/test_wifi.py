@@ -70,6 +70,7 @@ class WifiFlow(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.robot = FakeRobotServer()
         cfg = config.load(None)
+        cfg["fast_wellbeing"]["enabled"] = False
         cfg["sounds"]["mac_sound"] = False
         cfg["fast_timing"].update({"grace_s": 0.5, "focus_s": 0.5})
         self.app = App(cfg, "wifi", port=f"127.0.0.1:{self.robot.port}", fast=True, root=self.tmp)
@@ -108,6 +109,7 @@ class LanWeb(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         cfg = config.load(None)
+        cfg["fast_wellbeing"]["enabled"] = False
         cfg["sounds"]["mac_sound"] = False
         self.app = App(cfg, "sim", fast=True, root=self.tmp)
         self.app.start()

@@ -34,6 +34,18 @@ DEFAULTS: dict = {
         "done": "happy",  # back home after a full focus period
         "mac_sound": True,  # also play a macOS system sound (no buzzer yet)
     },
+    # sitting / water reminders from Mac idle time (see fmm/wellbeing.py)
+    "wellbeing": {
+        "enabled": True,
+        "sit_limit_s": 3000,    # 50 min sitting -> stand up and walk
+        "repeat_s": 600,        # repeat every 10 min until a break is seen
+        "break_idle_s": 180,    # no keyboard/mouse for 3 min = stood up
+        "water_every_s": 3600,  # water reminder every 60 min of sitting
+        "show_s": 60,           # how long the face page shows a reminder
+        "sample_s": 10,
+    },
+    "fast_wellbeing": {"enabled": True, "sit_limit_s": 60, "repeat_s": 30, "break_idle_s": 15,
+                       "water_every_s": 90, "show_s": 15, "sample_s": 2},
     "sim": {"travel_s": 3.0},
     "serial": {"port": "", "baud": 115200},
     "web": {"host": "127.0.0.1", "port": 8765},

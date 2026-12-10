@@ -16,6 +16,7 @@ from .controller import Controller
 from .datalog import DataLog
 from .protocol import SENSOR_TYPES, format_msg, parse_line
 from .transports import SerialTransport, SimTransport, TcpTransport
+from .wellbeing import MESSAGES, Wellbeing, sample_idle
 
 MAC_SOUNDS = {
     "sad": "/System/Library/Sounds/Funk.aiff",
@@ -42,6 +43,9 @@ class App:
         else:
             self.transport = SerialTransport(port, cfg["serial"]["baud"])
         self.q: queue.Queue = queue.Queue()
+        self.well_cfg = dict(cfg["fast_wellbeing"] if fast else cfg["wellbeing"])
+        cfg["_wellbeing"] = self.well_cfg
+        self.well = Wellbeing(self.well_cfg)
         self.ctrl = Controller(cfg, self.timing, self.transport.send, self.log, clock,
                                on_beep=self._mac_sound)
         self._snap_lock = threading.Lock()
@@ -60,11 +64,21 @@ class App:
         """From the iPhone (Shortcuts automation or the phone web page)."""
         self.q.put(("phone_event", fields))
 
+    def enqueue_idle(self, idle_s: float | None) -> None:
+        """Mac keyboard/mouse idle seconds (sampler thread, or tests)."""
+        self.q.put(("idle", idle_s))
+
+    def _idle_loop(self) -> None:
+        while not self._stop.wait(self.well_cfg["sample_s"]):
+            self.enqueue_idle(sample_idle())
+
     # ---- main loop ----
     def start(self) -> None:
         self.log.event("sys", "start", f"mode={self.mode} fast={self.fast} timing={self.timing}",
                        self.ctrl.state)
         self.transport.start(self.on_line)
+        if self.well_cfg.get("enabled") and sys.platform == "darwin":
+            threading.Thread(target=self._idle_loop, daemon=True).start()
 
     def step(self) -> None:
         """Process everything queued, then advance time. Safe to call in tests."""
@@ -76,6 +90,9 @@ class App:
                 break
             if kind == "line":
                 self._handle_line(item)
+            elif kind == "idle":
+                for r in self.well.update(self.clock(), item, self.ctrl.state):
+                    self.ctrl.remind(r, MESSAGES[r])
             elif kind == "phone_event":
                 self._handle_phone_event(item)
             else:
@@ -118,7 +135,7 @@ class App:
                 self.log.event("tx", "sim_phone", line, self.ctrl.state)
             except Exception as e:
                 self.log.event("sys", "error", f"send failed: {e}", self.ctrl.state)
-        elif name in ("stop", "reset", "recall"):
+        elif name in ("stop", "reset", "recall", "ok"):
             self.ctrl.action(name)
 
     def _handle_phone_event(self, fields: dict) -> None:
@@ -144,6 +161,7 @@ class App:
         s["fast"] = self.fast
         s["link"] = self.transport.info()
         s["last_hb"] = self.last_hb
+        s["sitting_s"] = round(self.well.sitting_s(self.clock()))
         s["paths"] = self.log.paths()
         s["events"] = list(self.log.recent)[-60:]
         with self._snap_lock:

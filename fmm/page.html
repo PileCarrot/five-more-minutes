@@ -67,6 +67,8 @@
       <dt>Completed</dt><dd id="done">0</dd>
       <dt>Phone nudges</dt><dd id="nudges">0</dd>
       <dt>Timing</dt><dd id="timing">-</dd>
+      <dt>Sitting</dt><dd id="sitting">-</dd>
+      <dt>Reminders</dt><dd id="reminders">0</dd>
       <dt>Board heartbeat</dt><dd id="hb">-</dd>
     </dl>
     <div class="btns">
@@ -75,6 +77,7 @@
       <button class="danger" onclick="act('stop')">Stop</button>
       <button onclick="act('reset')">Reset</button>
       <button onclick="act('recall')">Recall robot</button>
+      <button onclick="act('ok')">OK (reminder)</button>
     </div>
     <div class="paths" id="paths"></div>
   </section>
@@ -109,6 +112,8 @@ function render(s) {
     bar.firstElementChild.style.width = s.state === "done" ? "100%" : "0";
   }
   document.getElementById("note").textContent = s.note || "";
+  document.getElementById("sitting").textContent = s.sitting_s ? `${Math.floor(s.sitting_s / 60)} min` : "-";
+  document.getElementById("reminders").textContent = s.reminders ?? 0;
   document.getElementById("phone").textContent = s.phone ? "on the dock" : "off";
   document.getElementById("motion").textContent = MOTION[s.motion] || s.motion;
   document.getElementById("session").textContent = s.session_id || "-";

@@ -33,6 +33,7 @@ class Harness:
         cfg = config.load(None)
         cfg["sounds"]["mac_sound"] = False
         cfg["sim"]["travel_s"] = 3.0
+        cfg["fast_wellbeing"]["enabled"] = False  # no real Mac idle sampling in tests
         if timing:
             cfg["fast_timing"].update(timing)
         for k, v in overrides.items():

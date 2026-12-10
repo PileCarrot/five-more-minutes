@@ -8,7 +8,7 @@ from pathlib import Path
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 FACE = (Path(__file__).parent / "face.html").read_text(encoding="utf-8")  # shown on the docked iPhone
-ACTIONS = {"phone_on", "phone_off", "stop", "reset", "recall"}
+ACTIONS = {"phone_on", "phone_off", "stop", "reset", "recall", "ok"}
 
 
 def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServer:

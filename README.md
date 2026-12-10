@@ -14,6 +14,7 @@ fmm/                       Mac side (Python 3.10, stdlib + pyserial)
   web.py, page.html        local web page
   collect.py               Mac activity + camera presence logger
   gesture.py               hand gestures (MediaPipe) -> stop / recall / reset
+  wellbeing.py             sitting (stand up and walk) and water reminders from Mac idle time
   face.html                robot face for the docked iPhone (/face)
   pmset_history.py         export past sleep/wake/display events
 firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino), v4: anti-fall + anti-collision guards
@@ -132,7 +133,17 @@ Covers: full session, early removal in grace / while driving / during focus, sto
 ## Not done yet
 
 Hardware status and the plan for 10 Dec: `README_hardware.md` (§7 bench results, §8 schedule).
-Board runs firmware v3 (flashed 10 Dec). **Written but not yet run on hardware**: firmware v4 guards (anti-fall IR, anti-collision ToF; compiles), gesture control (unit-tested, not tried on a live camera), XIAO camera node (compiles, not flashed). Not working yet: motors through the DRV8833 (module probably damaged, both motors run on 5 V). Not wired: IR, ToF, encoders, buzzer; no battery. Locating the user / desk corners with the camera and an iPhone app are later.
+Board runs firmware v3 (flashed 10 Dec). **Written but not yet run on hardware**: firmware v4 guards (anti-fall IR, anti-collision ToF; compiles), gesture control (unit-tested, not tried on a live camera), XIAO camera node (compiles, not flashed). Not working yet: motors through the DRV8833 (module probably damaged, both motors run on 5 V). Not wired: IR, ToF, encoders, buzzer; no battery. Locating the user / desk corners with the camera and an iPhone app are later. Future hardware: battery, self-docking to charging contacts on the wall, Qi wireless charging pad for the phone on the robot.
+
+## Sitting and water reminders
+
+Built into the controller, no extra hardware or command. Every 10 s the Mac's keyboard/mouse idle time is read (`ioreg HIDIdleTime`, the same value the collector logs). Input within the last 3 min = sitting; 3 min without input = a break, which resets the timer.
+
+- 50 min of continuous sitting → "stand up and walk", repeated every 10 min until a break is seen.
+- Every 60 min of sitting → "time for some water".
+- Never during departing / focus / returning: a reminder that falls due then is given when the focus block ends.
+- Each reminder: short beep (robot buzzer + Mac sound), a note on the dashboard, its own face on `/face` for 60 s; **OK (reminder)** on the dashboard clears it. Logged as `remind` / `remind_ok` events.
+- All numbers are in `config.json` → `wellbeing`; `--fast` uses 1 min / 90 s for demos. Tested with a fake clock (`tests/test_wellbeing.py`); not yet tried over a full working day.
 
 ## Gesture control
 

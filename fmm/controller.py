@@ -58,6 +58,8 @@ class Controller:
         self._return_sent = False
         self.completed = 0
         self.nudges = 0
+        self.reminders = 0
+        self.reminder: dict | None = None
 
     # ---------------- helpers ----------------
     def send(self, mtype: str, **fields) -> None:
@@ -209,6 +211,15 @@ class Controller:
             self.note = f"Opened {app} during focus"
             self.log.event("sys", "nudge", f"app_open {app} during {self.state}", self.state)
 
+    def remind(self, kind: str, message: str) -> None:
+        """Sitting / water reminder (from fmm.wellbeing). Short beep on the robot and
+        the Mac, a note on the dashboard and its own expression on the face page."""
+        self.reminders += 1
+        self.reminder = {"kind": kind, "at": self.clock()}
+        self.note = message
+        self.beep(self.cfg["sounds"]["grace_end"])
+        self.log.event("sys", "remind", kind, self.state)
+
     def action(self, name: str) -> None:
         """Buttons on the web page (phone buttons are handled by the app)."""
         self.log.event("ui", "action", name, self.state)
@@ -230,6 +241,11 @@ class Controller:
                 self._set("grace", "reset with phone present", self.timing["grace_s"])
         elif name == "recall":
             self.send("return")
+        elif name == "ok":  # reminder acknowledged
+            if self.reminder:
+                self.log.event("sys", "remind_ok", self.reminder["kind"], self.state)
+            self.reminder = None
+            self.note = ""
 
     # ---------------- time ----------------
     def tick(self) -> None:
@@ -282,5 +298,14 @@ class Controller:
             "session_id": self.session["session_id"] if self.session else None,
             "completed_sessions": self.completed,
             "nudges": self.nudges,
+            "reminders": self.reminders,
+            "reminder": self._active_reminder(now),
             "timing": self.timing,
         }
+
+    def _active_reminder(self, now: float) -> str | None:
+        r = self.reminder
+        show = self.cfg.get("_wellbeing", {}).get("show_s", 60)
+        if r and now - r["at"] < show:
+            return r["kind"]
+        return None

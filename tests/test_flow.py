@@ -163,7 +163,7 @@ class FlowTest(unittest.TestCase):
         h.robot._set_motion("stopped", "obstacle")  # what the board sends on a ToF stop
         h.run(0.2)
         self.assertEqual(h.state, "stopped")
-        self.assertIn("障碍物", h.app.ctrl.note)
+        self.assertIn("Obstacle", h.app.ctrl.note)
         self.assertEqual(h.sessions()[-1]["outcome"], "failed")
         self.assertIn("obstacle", h.sessions()[-1]["note"])
 

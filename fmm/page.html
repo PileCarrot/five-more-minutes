@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,42 +52,42 @@
   <h1>Five More Minutes</h1>
   <span class="badge" id="mode">…</span>
   <span class="badge" id="link">…</span>
-  <span class="badge" id="fast" hidden>快速测试计时</span>
+  <span class="badge" id="fast" hidden>Fast test timing</span>
 </header>
 <main>
   <section class="card">
-    <div class="state" id="label">连接中…</div>
+    <div class="state" id="label">Connecting…</div>
     <div class="timer" id="timer">--:--</div>
     <div class="bar" id="bar"><div></div></div>
     <div class="note" id="note"></div>
     <dl class="facts">
-      <dt>手机</dt><dd id="phone">-</dd>
-      <dt>机器人</dt><dd id="motion">-</dd>
-      <dt>本次会话</dt><dd id="session">-</dd>
-      <dt>已完成</dt><dd id="done">0</dd>
-      <dt>手机提醒</dt><dd id="nudges">0</dd>
-      <dt>计时设置</dt><dd id="timing">-</dd>
-      <dt>板子心跳</dt><dd id="hb">-</dd>
+      <dt>Phone</dt><dd id="phone">-</dd>
+      <dt>Robot</dt><dd id="motion">-</dd>
+      <dt>Session</dt><dd id="session">-</dd>
+      <dt>Completed</dt><dd id="done">0</dd>
+      <dt>Phone nudges</dt><dd id="nudges">0</dd>
+      <dt>Timing</dt><dd id="timing">-</dd>
+      <dt>Board heartbeat</dt><dd id="hb">-</dd>
     </dl>
     <div class="btns">
-      <button class="primary" onclick="act('phone_on')">模拟放上手机</button>
-      <button onclick="act('phone_off')">模拟取走手机</button>
-      <button class="danger" onclick="act('stop')">停止</button>
-      <button onclick="act('reset')">复位</button>
-      <button onclick="act('recall')">召回机器人</button>
+      <button class="primary" onclick="act('phone_on')">Sim: place phone</button>
+      <button onclick="act('phone_off')">Sim: lift phone</button>
+      <button class="danger" onclick="act('stop')">Stop</button>
+      <button onclick="act('reset')">Reset</button>
+      <button onclick="act('recall')">Recall robot</button>
     </div>
     <div class="paths" id="paths"></div>
   </section>
   <section class="card">
-    <h2>事件日志（最新在上）</h2>
+    <h2>Event log (newest first)</h2>
     <div class="log" id="log"></div>
   </section>
 </main>
 <script>
 const K = new URLSearchParams(location.search).get("k");
 const Q = K ? `?k=${encodeURIComponent(K)}` : "";
-const MOTION = { home: "在原位", moving_away: "正在离开", far: "在远端", returning: "正在返回",
-                 stopped: "已停下", unknown: "未知" };
+const MOTION = { home: "home", moving_away: "leaving", far: "far end", returning: "returning",
+                 stopped: "stopped", unknown: "unknown" };
 const fmt = s => { s = Math.ceil(s); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
@@ -109,31 +109,31 @@ function render(s) {
     bar.firstElementChild.style.width = s.state === "done" ? "100%" : "0";
   }
   document.getElementById("note").textContent = s.note || "";
-  document.getElementById("phone").textContent = s.phone ? "在底座上" : "不在";
+  document.getElementById("phone").textContent = s.phone ? "on the dock" : "off";
   document.getElementById("motion").textContent = MOTION[s.motion] || s.motion;
   document.getElementById("session").textContent = s.session_id || "-";
   document.getElementById("done").textContent = s.completed_sessions;
   document.getElementById("nudges").textContent = s.nudges;
   document.getElementById("timing").textContent =
-    `过渡 ${s.timing.grace_s}s · 专注 ${s.timing.focus_s}s`;
+    `grace ${s.timing.grace_s}s · focus ${s.timing.focus_s}s`;
   const hb = s.last_hb || {};
   document.getElementById("hb").textContent = hb.n !== undefined
     ? `#${hb.n} · motion=${hb.motion} · phone=${hb.phone}` : "-";
   const m = document.getElementById("mode");
-  m.textContent = { sim: "模拟模式", serial: "USB 串口", wifi: "Wi-Fi" }[s.mode] || s.mode;
+  m.textContent = { sim: "Simulator", serial: "USB serial", wifi: "Wi-Fi" }[s.mode] || s.mode;
   const l = document.getElementById("link");
-  l.textContent = s.link.connected ? `已连接 ${s.link.port}` : `未连接 ${s.link.port}`;
+  l.textContent = s.link.connected ? `connected ${s.link.port}` : `not connected ${s.link.port}`;
   l.className = "badge " + (s.link.connected ? "live" : "down");
   document.getElementById("fast").hidden = !s.fast;
   document.getElementById("paths").innerHTML =
-    `事件：${esc(s.paths.events)}<br>传感器：${esc(s.paths.sensors)}<br>会话：${esc(s.paths.sessions)}`;
+    `Events: ${esc(s.paths.events)}<br>Sensors: ${esc(s.paths.sensors)}<br>Sessions: ${esc(s.paths.sessions)}`;
   document.getElementById("log").innerHTML = s.events.slice().reverse().map(e =>
     `<div><span class="t">${e.time}</span> <span class="${e.dir}">${e.dir}</span> ${esc(e.text)}</div>`).join("");
 }
 
 async function refresh() {
   try { const r = await fetch("/api/state" + Q); render(await r.json()); }
-  catch (e) { document.getElementById("label").textContent = "和 Mac 端程序断开了"; }
+  catch (e) { document.getElementById("label").textContent = "Lost connection to the Mac program"; }
 }
 setInterval(refresh, 400); refresh();
 </script>

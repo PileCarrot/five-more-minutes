@@ -44,7 +44,7 @@ class SimTransport:
         pass
 
     def info(self) -> dict:
-        return {"kind": "sim", "port": "模拟机器人", "connected": True}
+        return {"kind": "sim", "port": "simulated robot", "connected": True}
 
 
 class SerialTransport:

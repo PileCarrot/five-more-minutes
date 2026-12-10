@@ -23,19 +23,19 @@ from typing import Callable
 from .protocol import Msg, format_msg
 
 STATE_LABELS = {
-    "idle": "待机：等手机放上来",
-    "grace": "再用五分钟",
-    "departing": "出发中：带手机去桌子远端",
-    "focus": "专注中",
-    "returning": "返回中",
-    "done": "完成：手机已送回",
-    "interrupted": "提前拿走了手机",
-    "stopped": "已停止",
+    "idle": "Idle: waiting for the phone",
+    "grace": "Five more minutes",
+    "departing": "Departing: taking the phone away",
+    "focus": "Focus",
+    "returning": "Returning",
+    "done": "Done: phone is back",
+    "interrupted": "Phone taken early",
+    "stopped": "Stopped",
 }
 
 ACTIVE = {"grace", "departing", "focus", "returning"}
 # reasons the board stops by itself (anti-fall IR / anti-collision ToF) -> page note
-GUARD_NOTES = {"edge": "前面是桌边，机器人自己停下了", "obstacle": "前面有障碍物，机器人自己停下了"}
+GUARD_NOTES = {"edge": "Desk edge ahead: the robot stopped itself", "obstacle": "Obstacle ahead: the robot stopped itself"}
 
 
 class Controller:
@@ -136,7 +136,7 @@ class Controller:
             if msg.get("cmd") == "go_away" and self.state == "departing":
                 self._end_session("failed", f"go_away refused: {msg.get('reason')}")
                 self._set("stopped", "robot refused to move")
-                self.note = f"机器人拒绝出发（{msg.get('reason')}）"
+                self.note = f"Robot refused to leave ({msg.get('reason')})"
 
     def _on_phone(self, on: bool, src: str) -> None:
         if on == self.phone:
@@ -154,7 +154,7 @@ class Controller:
             self._end_session("cancelled_in_grace")
             if self.cfg["early_removal"]["beep_in_grace"]:
                 self.beep(self.cfg["early_removal"]["beep"])
-            self.note = "五分钟还没到就拿走了手机"
+            self.note = "Phone taken before the five minutes were up"
             self._set("interrupted", "phone taken during grace")
         elif st in ("departing", "focus"):
             self.send("stop")  # the robot already stops by itself; this is a backup
@@ -162,7 +162,7 @@ class Controller:
                 self.session["_t_focus_end"] = self.clock()
             self._end_session("interrupted", f"phone taken during {st}")
             self.beep(self.cfg["early_removal"]["beep"])
-            self.note = "专注提前结束：手机被拿走了"
+            self.note = "Focus ended early: phone was taken"
             self._set("interrupted", f"phone taken during {st}")
         elif st == "returning":
             self.send("stop")
@@ -201,12 +201,12 @@ class Controller:
         app = str(fields.get("app", "?"))
         if self.state in ("idle", "interrupted", "done"):
             self.beep(self.cfg["sounds"]["grace_end"])
-            self.note = f"刚打开了 {app}：要不要放下手机，再五分钟就开始？"
+            self.note = f"You just opened {app}: put the phone down? Five more minutes, then start."
             self.nudges += 1
             self.log.event("sys", "nudge", f"app_open {app} while {self.state}", self.state)
         elif self.state in ("focus", "departing"):
             self.beep(self.cfg["early_removal"]["beep"])
-            self.note = f"专注中打开了 {app}"
+            self.note = f"Opened {app} during focus"
             self.log.event("sys", "nudge", f"app_open {app} during {self.state}", self.state)
 
     def action(self, name: str) -> None:
@@ -218,7 +218,7 @@ class Controller:
                 if self.session and self.session.get("_t_focus"):
                     self.session["_t_focus_end"] = self.clock()
                 self._end_session("stopped", f"stop pressed during {self.state}")
-            self.note = "手动停止"
+            self.note = "Stopped by hand"
             self._set("stopped", "stop pressed")
         elif name == "reset":
             if self.state in ACTIVE:
@@ -251,7 +251,7 @@ class Controller:
                 self._end_session("failed", "move timeout")
             else:
                 self._end_session("completed", "return timeout")
-            self.note = "机器人超时没有到位，已停止"
+            self.note = "Robot did not arrive in time: stopped"
             self._set("stopped", "move timeout")
         elif self.state == "interrupted":
             er = self.cfg["early_removal"]

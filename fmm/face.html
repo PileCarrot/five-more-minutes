@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
@@ -109,7 +109,7 @@ body { font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; 
 <div id="say"></div>
 <div id="timer"></div>
 <div id="bar"><div></div></div>
-<div id="hint">轻点屏幕：保持常亮</div>
+<div id="hint">Tap to keep the screen on</div>
 
 <script>
 const K = new URLSearchParams(location.search).get("k");
@@ -117,17 +117,17 @@ const Q = K ? `?k=${encodeURIComponent(K)}` : "";
 
 // controller state -> expression, colour, line to say
 const LOOK = {
-  idle:        { face: "neutral",    c: "#7fe7ff", say: "把我放上来吧", wander: true },
-  grace:       { face: "happy",      c: "#7fe7ff", say: "好，再玩五分钟", wander: true },
-  departing:   { face: "determined", c: "#ffd36e", say: "出发！我先走一步", bounce: true },
-  focus:       { face: "calm",       c: "#8fb8ff", say: "我在远处等你" },
-  returning:   { face: "happy",      c: "#9dffb0", say: "我回来啦", bounce: true },
-  done:        { face: "happy",      c: "#9dffb0", say: "完成！你真棒" },
-  interrupted: { face: "sad",        c: "#8fb8ff", say: "啊……这么快就拿走了" },
-  stopped:     { face: "sleepy",     c: "#7fe7ff", say: "休息一下" },
+  idle:        { face: "neutral",    c: "#7fe7ff", say: "Put me on the dock", wander: true },
+  grace:       { face: "happy",      c: "#7fe7ff", say: "OK, five more minutes", wander: true },
+  departing:   { face: "determined", c: "#ffd36e", say: "Off I go!", bounce: true },
+  focus:       { face: "calm",       c: "#8fb8ff", say: "I'll wait over here" },
+  returning:   { face: "happy",      c: "#9dffb0", say: "I'm back!", bounce: true },
+  done:        { face: "happy",      c: "#9dffb0", say: "Done! Nice work" },
+  interrupted: { face: "sad",        c: "#8fb8ff", say: "Oh… already?" },
+  stopped:     { face: "sleepy",     c: "#7fe7ff", say: "Taking a break" },
 };
-const NUDGE = { face: "surprised", c: "#ffb37a", say: "嘿，说好的专注呢？" };
-const LOST  = { face: "dizzy",     c: "#ff7a7a", say: "和电脑断开了" };
+const NUDGE = { face: "surprised", c: "#ffb37a", say: "Hey, focus time!" };
+const LOST  = { face: "dizzy",     c: "#ff7a7a", say: "Lost the Mac" };
 
 const body = document.body, eyes = document.getElementById("eyes");
 const say = document.getElementById("say"), timer = document.getElementById("timer");

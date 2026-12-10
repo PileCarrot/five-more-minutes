@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>Five More Minutes · face</title>
+<style>
+/* Face shown on the docked iPhone. Polls /api/state (same token as the main
+   page) and maps the controller state to an expression. Black background:
+   the iPhone 13 has an OLED screen, so black pixels are off. */
+:root { --c: #7fe7ff; --dim: #2a5560; --u: min(1vw, 0.55vh); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; overflow: hidden; touch-action: manipulation;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: var(--c);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); transition: color .6s; }
+
+#face { position: relative; width: calc(90 * var(--u)); height: calc(80 * var(--u));
+  transition: transform 1.2s ease-in-out; }
+.eyes { position: absolute; top: calc(10 * var(--u)); left: 0; right: 0; display: flex;
+  justify-content: center; gap: calc(16 * var(--u)); transition: transform .8s ease-in-out; }
+.eye { position: relative; width: calc(26 * var(--u)); height: calc(32 * var(--u));
+  background: var(--c); border-radius: calc(10 * var(--u)); overflow: hidden;
+  transition: height .35s ease, width .35s ease, border-radius .35s ease, transform .12s ease, background .6s; }
+/* lids: black shapes that slide over the eye to make an expression */
+.eye::before, .eye::after { content: ""; position: absolute; background: #000;
+  transition: transform .35s ease, top .35s ease, opacity .35s; }
+.eye::before { /* upper lid, rotated for sad / determined */
+  left: -20%; width: 140%; height: 60%; top: -70%; }
+.eye::after { /* cheek: a black ellipse rising from below makes ^ ^ */
+  left: -15%; width: 130%; height: 100%; top: 110%; border-radius: 50%; }
+.blink .eye { transform: scaleY(.08); }
+
+.mouth { position: absolute; left: 50%; top: calc(54 * var(--u)); transform: translateX(-50%);
+  width: calc(22 * var(--u)); height: calc(11 * var(--u)); border: calc(2.4 * var(--u)) solid var(--c);
+  border-color: transparent; border-radius: 0 0 999px 999px; transition: all .35s ease; }
+.tear { position: absolute; top: calc(38 * var(--u)); left: calc(20 * var(--u)); width: calc(5 * var(--u));
+  height: calc(7 * var(--u)); background: #5aa9ff; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  opacity: 0; }
+.x { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  font-size: calc(30 * var(--u)); font-weight: 700; line-height: 1; color: var(--c); }
+
+/* ---- expressions ---- */
+.neutral .mouth { border-bottom-color: var(--c); height: calc(5 * var(--u)); width: calc(16 * var(--u)); }
+
+.happy .eye::after { top: 52%; }
+.happy .mouth { border-bottom-color: var(--c); }
+
+.calm .eye { height: calc(9 * var(--u)); border-radius: 999px; }
+.calm .mouth { border-bottom-color: var(--c); width: calc(12 * var(--u)); height: calc(4 * var(--u)); }
+.calm #face { animation: breathe 5s ease-in-out infinite; }
+
+.determined .eye { height: calc(26 * var(--u)); }
+.determined .eye:first-child::before { top: -28%; transform: rotate(16deg); }
+.determined .eye:last-child::before  { top: -28%; transform: rotate(-16deg); }
+.determined .mouth { border-bottom-color: var(--c); width: calc(14 * var(--u)); height: calc(3 * var(--u));
+  border-radius: 0; }
+
+.sad .eye { height: calc(26 * var(--u)); }
+.sad .eye:first-child::before { top: -30%; transform: rotate(-18deg); }
+.sad .eye:last-child::before  { top: -30%; transform: rotate(18deg); }
+.sad .mouth { border-color: var(--c) transparent transparent transparent; border-radius: 999px 999px 0 0;
+  top: calc(60 * var(--u)); width: calc(18 * var(--u)); height: calc(8 * var(--u)); }
+.sad .tear { animation: tear 2.4s ease-in infinite; }
+
+.surprised .eye { width: calc(28 * var(--u)); height: calc(36 * var(--u)); border-radius: 50%; }
+.surprised .mouth { border-color: var(--c); border-radius: 50%; width: calc(10 * var(--u)); height: calc(10 * var(--u)); }
+
+.sleepy .eye { height: calc(4 * var(--u)); border-radius: 999px; }
+.sleepy .mouth { border-bottom-color: var(--dim); width: calc(10 * var(--u)); height: calc(3 * var(--u)); }
+
+.dizzy .eye { background: transparent; }
+.dizzy .x { display: flex; }
+.dizzy .mouth { border-color: var(--c) transparent transparent transparent; border-radius: 999px 999px 0 0;
+  width: calc(14 * var(--u)); height: calc(6 * var(--u)); }
+
+.bounce #face { animation: bounce .9s ease-in-out infinite; }
+
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(-3 * var(--u))); } }
+@keyframes tear { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: .9; }
+  100% { opacity: 0; transform: translateY(calc(26 * var(--u))); } }
+
+/* ---- text ---- */
+#say { margin-top: calc(2 * var(--u)); font-size: calc(7 * var(--u)); font-weight: 600; min-height: 1.3em;
+  text-align: center; letter-spacing: .02em; }
+#timer { margin-top: calc(3 * var(--u)); font-size: calc(13 * var(--u)); font-weight: 300;
+  font-variant-numeric: tabular-nums; opacity: .85; min-height: 1.2em; }
+#bar { width: calc(60 * var(--u)); height: calc(1.2 * var(--u)); margin-top: calc(3 * var(--u));
+  background: #111; border-radius: 999px; overflow: hidden; visibility: hidden; }
+#bar > div { height: 100%; width: 0; background: var(--c); transition: width .5s linear, background .6s; }
+#hint { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 4vh); font-size: 13px; color: #555; }
+</style>
+</head>
+<body class="neutral">
+<div id="face">
+  <div class="eyes" id="eyes">
+    <div class="eye"><div class="x">×</div></div>
+    <div class="eye"><div class="x">×</div></div>
+  </div>
+  <div class="tear"></div>
+  <div class="mouth"></div>
+</div>
+<div id="say"></div>
+<div id="timer"></div>
+<div id="bar"><div></div></div>
+<div id="hint">轻点屏幕：保持常亮</div>
+
+<script>
+const K = new URLSearchParams(location.search).get("k");
+const Q = K ? `?k=${encodeURIComponent(K)}` : "";
+
+// controller state -> expression, colour, line to say
+const LOOK = {
+  idle:        { face: "neutral",    c: "#7fe7ff", say: "把我放上来吧", wander: true },
+  grace:       { face: "happy",      c: "#7fe7ff", say: "好，再玩五分钟", wander: true },
+  departing:   { face: "determined", c: "#ffd36e", say: "出发！我先走一步", bounce: true },
+  focus:       { face: "calm",       c: "#8fb8ff", say: "我在远处等你" },
+  returning:   { face: "happy",      c: "#9dffb0", say: "我回来啦", bounce: true },
+  done:        { face: "happy",      c: "#9dffb0", say: "完成！你真棒" },
+  interrupted: { face: "sad",        c: "#8fb8ff", say: "啊……这么快就拿走了" },
+  stopped:     { face: "sleepy",     c: "#7fe7ff", say: "休息一下" },
+};
+const NUDGE = { face: "surprised", c: "#ffb37a", say: "嘿，说好的专注呢？" };
+const LOST  = { face: "dizzy",     c: "#ff7a7a", say: "和电脑断开了" };
+
+const body = document.body, eyes = document.getElementById("eyes");
+const say = document.getElementById("say"), timer = document.getElementById("timer");
+const bar = document.getElementById("bar"), fill = bar.firstElementChild;
+let lastNudges = null, nudgeUntil = 0, current = "";
+
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+function show(look) {
+  const key = look.face + look.say;
+  if (key !== current) {
+    current = key;
+    body.className = look.face + (look.bounce ? " bounce" : "");
+    say.textContent = look.say;
+    document.documentElement.style.setProperty("--c", look.c);
+  }
+  body.dataset.wander = look.wander ? "1" : "";
+}
+
+function render(s) {
+  const now = Date.now();
+  if (lastNudges !== null && s.nudges > lastNudges) nudgeUntil = now + 3000;
+  lastNudges = s.nudges;
+  show(now < nudgeUntil ? NUDGE : (LOOK[s.state] || LOOK.idle));
+  if (s.remaining_s !== null && s.remaining_s !== undefined && s.total_s) {
+    timer.textContent = fmt(s.remaining_s);
+    bar.style.visibility = "visible";
+    fill.style.width = (100 * (1 - s.remaining_s / s.total_s)).toFixed(1) + "%";
+  } else {
+    timer.textContent = "";
+    bar.style.visibility = "hidden";
+  }
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/state" + Q, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (e) {
+    show(LOST); timer.textContent = ""; bar.style.visibility = "hidden";
+  }
+}
+
+// idle life: blink every few seconds, glance around while waiting
+function blink() {
+  if (!/sleepy|dizzy|calm/.test(body.className)) {
+    body.classList.add("blink");
+    setTimeout(() => body.classList.remove("blink"), 130);
+  }
+  setTimeout(blink, 2500 + Math.random() * 3500);
+}
+function wander() {
+  const on = body.dataset.wander === "1";
+  const x = on ? (Math.random() * 2 - 1) * 5 : 0, y = on ? (Math.random() * 2 - 1) * 2 : 0;
+  eyes.style.transform = `translate(calc(${x.toFixed(1)} * var(--u)), calc(${y.toFixed(1)} * var(--u)))`;
+  setTimeout(wander, 1500 + Math.random() * 2500);
+}
+
+// keep the screen on while docked (Safari 16.4+); needs a tap first
+let lock = null;
+async function keepAwake() {
+  try { if ("wakeLock" in navigator && !lock) { lock = await navigator.wakeLock.request("screen");
+        lock.addEventListener("release", () => { lock = null; }); } } catch (e) {}
+  document.getElementById("hint").style.display = "none";
+}
+document.addEventListener("click", keepAwake);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && lock === null && document.getElementById("hint").style.display === "none") keepAwake(); });
+
+setInterval(refresh, 500); refresh(); blink(); wander();
+</script>
+</body>
+</html>

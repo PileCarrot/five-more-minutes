@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+FACE = (Path(__file__).parent / "face.html").read_text(encoding="utf-8")  # shown on the docked iPhone
 ACTIONS = {"phone_on", "phone_off", "stop", "reset", "recall"}
 
 
@@ -63,6 +64,8 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
             self.path = self.path.split("?", 1)[0]
             if self.path in ("/", "/index.html"):
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            elif self.path == "/face":
+                self._send(200, FACE.encode("utf-8"), "text/html; charset=utf-8")
             elif self.path == "/api/state":
                 body = json.dumps(app.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json; charset=utf-8")

@@ -50,6 +50,8 @@ Over Wi-Fi (board only needs power): copy `firmware/fmm_robot_c6/secrets.example
 
 Close Arduino IDE's Serial Monitor first: a port can only be opened by one program.
 
+**Robot face on the docked iPhone**: with `--lan`, open `http://<Mac LAN IP>:8765/face?k=<token>` in Safari on the iPhone (token in `data/private/lan_token.txt`), Share → Add to Home Screen for full screen, tap once to keep the screen on. The face follows the session state: neutral (idle), happy with countdown (grace), determined (departing), calm with focus timer (focus), happy (returning / done), sad with a tear (taken early), surprised for 3 s on an iPhone nudge, dizzy when the Mac is unreachable. On the Mac: http://127.0.0.1:8765/face.
+
 ## Data collection (runs alongside the controller)
 
 ```bash

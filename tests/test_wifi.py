@@ -134,6 +134,14 @@ class LanWeb(unittest.TestCase):
         self.assertEqual(e.exception.code, 403)
         self.assertEqual(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/?k=abc123", timeout=3).status, 200)
 
+    def test_face_page_needs_token(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/face", timeout=3)
+        self.assertEqual(e.exception.code, 403)
+        r = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/face?k=abc123", timeout=3)
+        self.assertEqual(r.status, 200)
+        self.assertIn(b'id="face"', r.read())
+
     def test_event_from_shortcut(self):
         self.assertEqual(self._post("/api/event?k=abc123", {"type": "app_open", "app": "xiaohongshu"}), 200)
         self.app.step()

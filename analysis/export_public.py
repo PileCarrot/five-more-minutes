@@ -37,6 +37,7 @@ https://github.com/PileCarrot/five-more-minutes
 | sessions.csv | D, one row per session | per session | outcome, grace and focus times |
 | gesture/gestures_*.csv | Mac camera, MediaPipe Hands, dry run | per gesture | gesture, action, first sight -> action (ms) |
 | history/pmset_events_*.csv | macOS power log | per event | sleep / wake / display on/off |
+| diary/diary_hourly.csv | E hand-kept hourly time diary (activity by cell colour), Nov-Dec 2025, Mar 2026 | hourly | date, hour, category (no notes) |
 | tomato/tomato_monthly.csv, tomato_hourly.csv | author's own Pomodoro app, Nov 2025 - Nov 2026 | per month / start hour | sessions, hours, active days, planned blocks (no task titles) |
 | figures/ | report figures and summary.json | | |
 """

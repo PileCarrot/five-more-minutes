@@ -6,6 +6,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .parcel import ParcelError
+
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 FACE = (Path(__file__).parent / "face.html").read_text(encoding="utf-8")  # shown on the docked iPhone
 ACTIONS = {"phone_on", "phone_off", "stop", "reset", "recall", "ok"}
@@ -69,6 +71,13 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
             elif self.path == "/api/state":
                 body = json.dumps(app.snapshot(), ensure_ascii=False).encode("utf-8")
                 self._send(200, body, "application/json; charset=utf-8")
+            elif self.path == "/api/parcel":
+                try:
+                    out = {"ok": True, "tasks": app.parcel.tasks()}
+                except ParcelError as e:
+                    out = {"ok": False, "error": str(e), "tasks": []}
+                self._send(200, json.dumps(out, ensure_ascii=False).encode("utf-8"),
+                           "application/json; charset=utf-8")
             else:
                 self._send(404, b"not found", "text/plain")
 
@@ -81,6 +90,18 @@ def make_server(app, host: str, port: int, token: str = "") -> ThreadingHTTPServ
                 self._event(self.rfile.read(n) if n else b"")
                 return
             self.path = self.path.split("?", 1)[0]
+            if self.path.split("?", 1)[0] == "/api/task":
+                try:
+                    n = int(self.headers.get("Content-Length", "0") or 0)
+                    title = json.loads(self.rfile.read(min(n, 4096)))["title"]
+                    if not isinstance(title, str):
+                        raise ValueError
+                except (ValueError, KeyError, TypeError):
+                    self._send(400, b'{"ok":false}', "application/json")
+                    return
+                app.enqueue_task(" ".join(title.split())[:100])
+                self._send(200, b'{"ok":true}', "application/json")
+                return
             if self.path != "/api/action":
                 self._send(404, b"not found", "text/plain")
                 return

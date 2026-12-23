@@ -18,11 +18,12 @@ Read README.md, docs/wiring.md and docs/coursework.md before changing anything.
 - Robot controller: FireBeetle 2 ESP32-C6 at /dev/cu.usbmodem1101 (check with `.venv/bin/python -m fmm --list-ports`). Spare: XIAO ESP32-S3 Sense at /dev/cu.usbmodem101.
 - Arduino IDE: board DFRobot FireBeetle 2 ESP32-C6, USB CDC On Boot: Enabled, Partition: Huge APP (3MB No OTA). Firmware: firmware/fmm_robot_c6 (v3).
 - Planned build: 3D-printed box car (Bambu X1 Carbon), two N20 motors via DRV8833, phone stand whose microswitch is pressed by the docked phone, 4 IR edge sensors (anti-fall), VL53L3CX ToF. Robot is tethered on a ~1.5 m USB-C cable, no battery; all boards inside the car.
-- Phone: iPhone 13. Plan: simple sideloaded iOS app (Xcode, no App Store) showing facial expressions.
+- Phone: iPhone 13. App: `ios/` (SwiftUI, sideloaded), bundle id com.pilecarrot.fivemoreminutes. Team ID only in `ios/Local.xcconfig` (git-ignored).
+- Parcel is a separate, later commercial app: **do not change its code for this project**. Read it through its MCP server only (`fmm/parcel.py`, list_tasks).
 
 ## Status (night of 9–10 Dec)
 - Done: Mac controller + simulator + web page, CSV logging, tests, data collector (Mac activity 10 s, camera presence 5 s), Screen Time parsing, analysis figures in report/figures/, firmware v3 with pins for everything.
-- Not done: motors, encoders, IR, ToF, buzzer wiring on real hardware; iOS app.
+- Not done: motors, encoders, IR, ToF, buzzer wiring on real hardware. (23 Dec: iOS app done; coursework submitted 10 Dec.)
 - Wiring was about to start, following docs/wiring.md bring-up order: (1) flash board alone, `hello` → `fw=fmm_c6_v3`; (2) DRV8833 + motors, wheels in the air, `drive,l=40,r=40,ms=1000`; (3) encoders on GPIO1 / GPIO6; then IR, microswitch, ToF, buzzer.
 - **10 Dec 02:40**: v3 flashed (arduino-cli, ToF driver vendored), motors not working through the unsoldered DRV8833 yet. Results and the 10 Dec schedule: README_hardware.md §7–§8. User has a viva 12:00–14:00 on 10 Dec; lab opens 09:00.
 - Open question: motor supply. wiring.md says separate 4×AA into DRV8833 VIN; with USB-only, VIN could come from the board's VCC pin (~5 V on USB) but motor inrush may brown out / reset the board.

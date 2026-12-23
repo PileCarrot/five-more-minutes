@@ -17,6 +17,8 @@ fmm/                       Mac side (Python 3.10, stdlib + pyserial)
   wellbeing.py             sitting (stand up and walk) and water reminders from Mac idle time
   face.html                robot face for the docked iPhone (/face)
   pmset_history.py         export past sleep/wake/display events
+  parcel.py                read-only task list from Parcel through its MCP server
+ios/                       iPhone app (SwiftUI): the robot's face, controls, task picker
 firmware/fmm_robot_c6/     FireBeetle 2 ESP32-C6 firmware (Arduino), v4: anti-fall + anti-collision guards
 firmware/fmm_cam_xiao/     XIAO ESP32-S3 Sense camera node: Wi-Fi MJPEG stream for the Mac
 docs/protocol.md           serial message format
@@ -133,7 +135,25 @@ Covers: full session, early removal in grace / while driving / during focus, sto
 ## Not done yet
 
 Hardware status and the plan for 10 Dec: `README_hardware.md` (§7 bench results, §8 schedule).
-Board runs firmware v3 (flashed 10 Dec). **Written but not yet run on hardware**: firmware v4 guards (anti-fall IR, anti-collision ToF; compiles), gesture control (unit-tested, not tried on a live camera), XIAO camera node (compiles, not flashed). Not working yet: motors through the DRV8833 (module probably damaged, both motors run on 5 V). Not wired: IR, ToF, encoders, buzzer; no battery. Locating the user / desk corners with the camera and an iPhone app are later. Future hardware: battery, self-docking to charging contacts on the wall, Qi wireless charging pad for the phone on the robot.
+Board runs firmware v3 (flashed 10 Dec). **Written but not yet run on hardware**: firmware v4 guards (anti-fall IR, anti-collision ToF; compiles), gesture control (unit-tested, not tried on a live camera), XIAO camera node (compiles, not flashed). Not working yet: motors through the DRV8833 (module probably damaged, both motors run on 5 V). Not wired: IR, ToF, encoders, buzzer; no battery. Locating the user / desk corners with the camera are later. Future hardware: battery, self-docking to charging contacts on the wall, Qi wireless charging pad for the phone on the robot.
+
+## iPhone app
+
+`ios/` is a small SwiftUI app (iOS 17+, sideloaded with Xcode, not on the App Store). It shows the same face as `/face`, full screen, with the screen kept on. Tap the face for the controls.
+
+- **This phone**: the whole session (5 min, focus, back) runs on the phone, no Mac needed, no robot moves.
+- **Mac**: shows and controls the controller on the Mac, and through it the robot (simulated, USB or Wi-Fi). Start it with `--lan`; it prints an `fmm://connect?...` link. Open or paste that link in the app. It uses the Mac's `.local` name, so it survives a change of network. The link contains the access code: keep it private.
+- Leaving the app during focus sends the same event as the iPhone Shortcut, and the robot reacts.
+
+Build: put `DEVELOPMENT_TEAM = <your team id>` in `ios/Local.xcconfig` (git-ignored), open `ios/FiveMoreMinutes.xcodeproj`, choose the iPhone, Run. Checks for the phone-only session:
+
+```bash
+xcrun swiftc ios/App/Model.swift ios/App/PhoneSession.swift ios/Tests/main.swift -o /tmp/fmm-checks && /tmp/fmm-checks
+```
+
+## Tasks from Parcel (read only)
+
+[Parcel](https://github.com/PileCarrot/Parcel) is a separate app and is not changed by this project. The controller asks Parcel's own MCP server (`mcp/parcel-mcp.mjs`, logged in on this Mac) for the open tasks, only when the app's task list is opened, at most every 5 min. Put the path of that file in `data/private/parcel_mcp.txt` or `$FMM_PARCEL_MCP`; without it the link is off. `fmm/parcel.py` only allows `list_tasks`, so nothing is ever written to Parcel. Focus time per task is kept locally in `data/private/focus_by_task.csv`; event logs never contain task titles.
 
 ## Sitting and water reminders
 

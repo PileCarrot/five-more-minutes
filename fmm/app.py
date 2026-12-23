@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .controller import Controller
 from .datalog import DataLog
+from .parcel import FocusLog, ParcelReader, server_command
 from .protocol import SENSOR_TYPES, format_msg, parse_line
 from .transports import SerialTransport, SimTransport, TcpTransport
 from .wellbeing import MESSAGES, Wellbeing, sample_idle
@@ -48,6 +49,11 @@ class App:
         self.well = Wellbeing(self.well_cfg)
         self.ctrl = Controller(cfg, self.timing, self.transport.send, self.log, clock,
                                on_beep=self._mac_sound)
+        self.task = ""  # what the user is focusing on, picked on the phone
+        self.parcel = ParcelReader(server_command(root))
+        self.focus_log = FocusLog(root / cfg["data_dir"] / "private" / "focus_by_task.csv")
+        self.ctrl.on_session = lambda s: self.focus_log.add(
+            s, self.task, mode + ("-fast" if fast else ""))
         self._snap_lock = threading.Lock()
         self._snap: dict = {}
         self._stop = threading.Event()
@@ -59,6 +65,9 @@ class App:
 
     def enqueue_action(self, name: str) -> None:
         self.q.put(("action", name))
+
+    def enqueue_task(self, title: str) -> None:
+        self.q.put(("task", title))
 
     def enqueue_phone_event(self, fields: dict) -> None:
         """From the iPhone (Shortcuts automation or the phone web page)."""
@@ -93,6 +102,10 @@ class App:
             elif kind == "idle":
                 for r in self.well.update(self.clock(), item, self.ctrl.state):
                     self.ctrl.remind(r, MESSAGES[r])
+            elif kind == "task":
+                # the title is personal: log only that it changed
+                self.task = item
+                self.log.event("ui", "task", "set" if item else "cleared", self.ctrl.state)
             elif kind == "phone_event":
                 self._handle_phone_event(item)
             else:
@@ -158,6 +171,7 @@ class App:
     def _publish(self) -> None:
         s = self.ctrl.snapshot()
         s["mode"] = self.mode
+        s["task"] = self.task
         s["fast"] = self.fast
         s["link"] = self.transport.info()
         s["last_hb"] = self.last_hb

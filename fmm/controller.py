@@ -47,6 +47,7 @@ class Controller:
         self.log = log
         self.clock = clock
         self.on_beep = on_beep
+        self.on_session: Callable[[dict], None] | None = None
         self.state = "idle"
         self.state_since = clock()
         self.deadline: float | None = None
@@ -111,6 +112,8 @@ class Controller:
         s["outcome"] = outcome
         s["note"] = note
         self.log.session(s)
+        if self.on_session:
+            self.on_session(s)
         self.log.event("sys", "session", f"{s['session_id']} {outcome} "
                        f"focus={s['focus_actual_s']}s/{s['focus_target_s']}s", self.state)
         if outcome == "completed":

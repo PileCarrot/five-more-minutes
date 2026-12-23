@@ -43,6 +43,17 @@ def lan_ip() -> str:
         s.close()
 
 
+def lan_name() -> str:
+    """The Mac's Bonjour name: unlike the IP address it stays the same on every network."""
+    import subprocess
+    try:
+        name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True,
+                              text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    return f"{name}.local" if name else lan_ip()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fmm", description="Five More Minutes - Mac side")
     ap.add_argument("--sim", action="store_true", help="use the simulated robot")
@@ -83,6 +94,7 @@ def main(argv=None) -> int:
     if args.lan:
         ip = lan_ip()
         print(f"手机（同一个 Wi-Fi）: http://{ip}:{http_port}/?k={token}")
+        print(f"iPhone App 连接: fmm://connect?url=http://{lan_name()}:{http_port}&k={token}")
         print(f"快捷指令发送到: http://{ip}:{http_port}/api/event?k={token}")
     print(f"数据: {app.log.run_dir}")
     print("Ctrl+C 退出")
